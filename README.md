@@ -9,7 +9,7 @@ the real time VRChat AI from [Hoppou.AI](https://hoppou.ai/).**
 [![Discord](https://img.shields.io/badge/discord-join-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/ZNWTYTk4Vq)
 [![Website](https://img.shields.io/badge/site-hoppou.ai-ff66c4?style=for-the-badge)](https://hoppou.ai/)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-d22128?style=for-the-badge)](https://github.com/HoppouAI/ProjectGabriel-Remastered/blob/main/LICENSE)
-[![Plugins](https://img.shields.io/badge/plugins-9-9333ea?style=for-the-badge)](#plugin-matrix)
+[![Plugins](https://img.shields.io/badge/plugins-10-9333ea?style=for-the-badge)](#plugin-matrix)
 [![API](https://img.shields.io/badge/api__version-2--4-2ea44f?style=for-the-badge)](#)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen?style=for-the-badge)](#contributing-a-plugin)
 
@@ -43,6 +43,7 @@ repo. Want yours featured here? Open a PR.
   - [`omnivoice_cpp_tts/`](#omnivoice_cpp_tts--native-gpu-tts-via-omnivoicecpp)
   - [`breeze_tts/`](#breeze_tts--bilingual-tts-via-breeze-tts-2cpp)
   - [`voiceid/`](#voiceid--voice-fingerprinting-and-recognition)
+  - [`opencode_go/`](#opencode_go--run-the-local-backend-on-opencode-go)
   - [`example_hello/`](#example_hello--reference-plugin)
 - [Installing plugins](#installing-plugins)
 - [Updating, removing, disabling](#updating-removing-disabling)
@@ -89,6 +90,7 @@ Read that first.
 | [`omnivoice_cpp_tts/`](omnivoice_cpp_tts/) | TTS Provider | Same OmniVoice model on the native [omnivoice.cpp](https://github.com/ServeurpersoCom/omnivoice.cpp) engine via ctypes (no torch). Quantized GGUF, lower VRAM, faster (8x realtime on a 3060). On Windows the engine **and** weights auto-download on first run (prebuilt Vulkan, runs on any GPU). | `tts.external_provider: omnivoice_cpp_tts` |
 | [`breeze_tts/`](breeze_tts/) | TTS Provider | Bilingual English and Mandarin TTS via [Breeze-TTS-2.cpp](https://github.com/HoppouAI/Breeze-TTS-2.cpp). Runs as a separate server, so the sentence splitting happens server side and Gabriel's reply streams straight in. Voice cloning, voice design, real barge in, and free form vocal events like `(sigh)`. | `tts.provider: breeze_tts` |
 | [`voiceid/`](voiceid/) | Tools + Audio | Voice fingerprinting via Resemblyzer. The AI can save a voice under a name and identify whoever is currently speaking. Higher-accuracy ECAPA-TDNN variant lives on the [`voiceid-speechbrain`](https://github.com/HoppouAI/ProjectGabriel-Plugins/tree/voiceid-speechbrain) branch (not compatible with `omnivoice_tts`). | `saveVoice`, `identifyCurrentSpeaker` |
+| [`opencode_go/`](opencode_go/) | Backend | Runs the local backend's brain on an [OpenCode](https://opencode.ai) Go or Zen subscription instead of a model on your own machine. Handles the routing session header the gateway demands, fixes up thinking fields and reasoning params per model, and lets the AI list and switch its own models. | `listOpenCodeModels`, `switchOpenCodeModel` |
 | [`example_hello/`](example_hello/) | Reference | Minimal demo. Read this first when learning the plugin API. | `sayHello` |
 
 ---
@@ -316,6 +318,50 @@ identify whoever is currently talking.
 | **Storage** | `data/plugins/voiceid/voices.npz` + `voices.json` (no pickle, safe to copy) |
 | **Tools** | `saveVoice`, `identifyCurrentSpeaker`, `listSavedVoices`, `forgetVoice`, `renameVoice` |
 | **Requires** | `resemblyzer`, `numpy`, host with api v3+ |
+
+---
+
+### [`opencode_go/`](opencode_go/) -- Run the local backend on OpenCode Go
+
+![version](https://img.shields.io/badge/version-0.1.0-9333ea) ![api](https://img.shields.io/badge/api-v4-2ea44f) ![enabled](https://img.shields.io/badge/default-enabled-2ea44f) ![backend](https://img.shields.io/badge/backend-local-orange) ![deps](https://img.shields.io/badge/deps-none-grey)
+
+Points Gabriel's local backend brain at an [OpenCode](https://opencode.ai) Go
+or Zen subscription, so the thinking happens on their servers instead of a model
+on your own machine. 37 models on a Go key, 28 of them reachable over the plain
+chat protocol the local backend speaks.
+
+The local backend speaks plain OpenAI chat completions, but the gateway has
+rules a plain HTTP client walks straight into. Since 2026/09/05 it answers
+`400 MissingSessionID` to any request without an `x-opencode-session` header,
+because it wants a stable id per conversation to pin one conversation to one
+backend and keep the prompt cache warm. Beyond that, seven models stream their
+thinking under a field name the host never reads, eight are thinking-only and
+reject being switched off, one refuses `temperature` outright, and the config
+key `reasoning_effort: off` is not a value the gateway knows (`none` is). The
+DeepSeek models also want their thinking text replayed on every assistant turn.
+
+The plugin handles all of it inside the client the local backend builds. No
+proxy, no second process. It also gives Gabriel two tools so he can see what
+his key can actually run and switch his own brain mid session.
+
+```
+backend: local
+
+local:
+  llm:
+    base_url: "https://opencode.ai/inference/go/openai/v1"
+    model: "deepseek-v4.1-flash"
+    api_key: "<your OpenCode API key>"
+```
+
+| | |
+|---|---|
+| **Applies to** | `backend: local` only, and only when the local server is an `opencode.ai` URL |
+| **Works with** | OpenCode Go, OpenCode Go Plus, and pay-as-you-go Zen |
+| **Models** | 28 usable on a Go key, 2 of them free. The other 9 reply over protocols this plugin does not speak, and it says which and why |
+| **Fixes** | routing session header, thinking field names, `reasoning_effort` values, thinking-only models, DeepSeek thinking replay, gateway error messages |
+| **Tools** | `listOpenCodeModels`, `switchOpenCodeModel` |
+| **Requires** | nothing to install, `httpx` ships with the host |
 
 ---
 

@@ -1,0 +1,16 @@
+name: opencode_go
+version: 0.1.0
+api_version: 4
+author: HoppouAI
+description: >-
+  Runs Gabriel's local backend brain on OpenCode Go (or Zen). Covers
+  everything the gateway asks for that the local backend does not do on its
+  own: the routing session header it 400s without, the thinking field names
+  that differ per model, reasoning_effort values it will not accept, the
+  models that refuse temperature, and the deepseek thinking replay. Turns
+  the gateway's error bodies into readable lines, and gives Gabriel two
+  tools so he can see which models are on his account and switch the one he
+  runs on.
+enabled: true
+requirements:
+  - httpx>=0.25
