@@ -32,6 +32,13 @@ ERROR = "error"
 # midi file + track indices or a set of audio stems to fetch over http.
 MODE_MIDI = "midi"
 MODE_AUDIO = "audio"
+# vgm rips played on the emulated genesis chips, tracks are chip channels
+MODE_VGM = "vgm"
+MODES = (MODE_MIDI, MODE_AUDIO, MODE_VGM)
+
+# what synthesizes midi band mode, band wide
+ENGINE_SOUNDFONT = "soundfont"
+ENGINE_GENESIS = "genesis"
 
 
 def encode(msg: dict) -> bytes:

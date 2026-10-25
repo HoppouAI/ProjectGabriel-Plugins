@@ -28,6 +28,8 @@ MAX_UPLOAD = 32 * 1024 * 1024  # 32 MiB cap per request
 # audio stems are way bigger than midis, a single uncompressed wav can run
 # into the tens of MB, so the per-file audio cap is much roomier.
 AUDIO_MAX_UPLOAD = 256 * 1024 * 1024
+# plain vgm rips with lots of dac samples can run to a few tens of MB
+VGM_MAX_UPLOAD = 64 * 1024 * 1024
 
 CONTENT_TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -137,6 +139,12 @@ class _Handler(BaseHTTPRequestHandler):
             return self._handle_audio_list()
         if path == "/api/stem":
             return self._handle_stem()
+        if path == "/api/vgm_songs":
+            return self._handle_vgm_list()
+        if path == "/api/genesis":
+            return self._handle_genesis_get()
+        if path == "/api/levels":
+            return self._handle_levels()
         if path.startswith("/api/"):
             return self.send_error(404)
         return self._serve_static(path)
@@ -195,6 +203,12 @@ class _Handler(BaseHTTPRequestHandler):
             return self._handle_audio_rename_stem()
         if path == "/api/audio_songs/delete_stem":
             return self._handle_audio_delete_stem()
+        if path == "/api/vgm_upload":
+            return self._handle_vgm_upload()
+        if path == "/api/load_vgm":
+            return self._handle_load_vgm()
+        if path == "/api/genesis":
+            return self._handle_genesis_set()
         self.send_error(404)
 
     def do_DELETE(self):
@@ -202,6 +216,9 @@ class _Handler(BaseHTTPRequestHandler):
         m = re.match(r"^/api/audio_songs/(.+)$", path)
         if m:
             return self._handle_audio_delete_song(unquote(m.group(1)))
+        m = re.match(r"^/api/vgm_songs/(.+)$", path)
+        if m:
+            return self._handle_vgm_delete(unquote(m.group(1)))
         m = re.match(r"^/api/songs/(.+)$", path)
         if m:
             return self._handle_delete(unquote(m.group(1)))
@@ -379,7 +396,12 @@ class _Handler(BaseHTTPRequestHandler):
                 "has_soundfont": ps.get("has_soundfont"),
                 "parse_mode": info.get("parse_mode"),
                 "resolved_parse_mode": info.get("resolved_parse_mode"),
+                "looping": bool(ps.get("looping") or info.get("looping")),
+                "genesis": srv.genesis_settings(),
             })
+            vgm = info.get("vgm") or None
+            if vgm:
+                out["vgm"] = {k: vgm.get(k) for k in ("title", "game", "author", "system")}
             try:
                 ts = srv.tone_status()
                 out["tone_on"] = bool(ts.get("on"))
@@ -567,6 +589,7 @@ class _Handler(BaseHTTPRequestHandler):
                 "role": "host",
                 "presets": presets,
                 "has_soundfont": bool(ps.get("has_soundfont")),
+                "engine": srv.genesis_settings().get("engine"),
             })
         except Exception as e:
             return self._json(500, {"result": "error", "message": str(e)})
@@ -794,6 +817,104 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._json(500, {"result": "error", "message": str(e)})
             return self._json(200, res)
         return self._json(400, {"result": "error", "message": "no file in request"})
+
+    # ----- vgm band mode -----
+
+    def _handle_vgm_list(self):
+        srv = self._server_obj()
+        if srv is None:
+            return self._json(200, {"result": "ok", "role": "client", "songs": []})
+        try:
+            lib = srv.vgm_library
+            return self._json(200, {
+                "result": "ok",
+                "songs": srv.list_vgm_songs(),
+                "library": str(lib.root) if lib is not None else None,
+            })
+        except Exception as e:
+            return self._json(500, {"result": "error", "message": str(e)})
+
+    def _handle_vgm_upload(self):
+        srv = self._server_obj()
+        if srv is None:
+            return self._json(400, {"result": "error", "message": "host only"})
+        ctype = self.headers.get("Content-Type", "")
+        m = re.search(r"boundary=([^\s;]+)", ctype)
+        if not m:
+            return self._json(400, {"result": "error", "message": "no multipart boundary"})
+        try:
+            length = int(self.headers.get("Content-Length") or "0")
+        except Exception:
+            length = 0
+        if length <= 0 or length > VGM_MAX_UPLOAD:
+            return self._json(413, {"result": "error", "message": "upload too large or empty"})
+        body = self.rfile.read(length)
+        boundary = ("--" + m.group(1)).encode("utf-8")
+        for part in body.split(boundary):
+            part = part.strip(b"\r\n")
+            if not part or part == b"--":
+                continue
+            head, _, content = part.partition(b"\r\n\r\n")
+            disp = re.search(r'filename="([^"]+)"', head.decode("utf-8", "replace"), re.IGNORECASE)
+            if not disp:
+                continue
+            raw_name = disp.group(1).replace("\\", "/").split("/")[-1].strip()
+            data = content[:-2] if content.endswith(b"\r\n") else content
+            try:
+                res = srv.add_vgm(raw_name, data)
+            except Exception as e:
+                return self._json(500, {"result": "error", "message": str(e)})
+            if res.get("result") == "ok":
+                logger.info(f"midi_band webui: saved vgm {res.get('name')} ({len(data)} bytes)")
+            return self._json(200 if res.get("result") == "ok" else 400, res)
+        return self._json(400, {"result": "error", "message": "no file in request"})
+
+    def _handle_vgm_delete(self, name: str):
+        srv = self._server_obj()
+        if srv is None:
+            return self._json(400, {"result": "error", "message": "host only"})
+        try:
+            res = srv.delete_vgm(name)
+        except Exception as e:
+            return self._json(500, {"result": "error", "message": str(e)})
+        return self._json(200 if res.get("result") == "ok" else 404, res)
+
+    def _handle_load_vgm(self):
+        srv = self._server_obj()
+        if srv is None:
+            return self._json(400, {"result": "error", "message": "host only"})
+        title = str(self._read_json().get("title") or "").strip()
+        if not title:
+            return self._json(400, {"result": "error", "message": "title required"})
+        try:
+            return self._json(200, srv.load_vgm_song(title))
+        except Exception as e:
+            return self._json(500, {"result": "error", "message": str(e)})
+
+    def _handle_genesis_get(self):
+        srv = self._server_obj()
+        if srv is None:
+            return self._json(200, {"result": "ok", "role": "client"})
+        out = srv.genesis_settings()
+        out["result"] = "ok"
+        return self._json(200, out)
+
+    def _handle_genesis_set(self):
+        srv = self._server_obj()
+        if srv is None:
+            return self._json(400, {"result": "error", "message": "host only"})
+        try:
+            return self._json(200, srv.set_genesis_settings(self._read_json()))
+        except Exception as e:
+            return self._json(500, {"result": "error", "message": str(e)})
+
+    def _handle_levels(self):
+        srv = self._server_obj()
+        if srv is None:
+            return self._json(200, {"result": "ok", "channels": [], "levels": []})
+        out = srv.levels()
+        out["result"] = "ok"
+        return self._json(200, out)
 
     def _handle_stem(self):
         srv = self._server_obj()

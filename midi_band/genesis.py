@@ -26,6 +26,8 @@ ALL_CHANNELS_MASK = (1 << len(CHANNELS)) - 1
 MODEL1_LPF_HZ = 3400.0
 # max playback speed warp used to pull small drift back in, 1% is about 17 cents
 MAX_WARP = 0.01
+# corrections bigger than this skip or hold right away, like MidiPlayer shifting its schedule
+JUMP_WARP = 0.03
 
 _lib = None
 _lib_err: Optional[str] = None
@@ -443,6 +445,16 @@ class GenesisPlayer:
             dac_t = now + lat
             sr = self._sr
             k = 0
+            if self._started and self._warp < -JUMP_WARP:
+                # too far ahead to warp quietly, hold the chip for a moment instead
+                self._anchor = lib.gb_position(h)
+                self._scheduled_start = dac_t - self._warp
+                self._started = False
+                self._warp = 0.0
+            elif self._started and self._warp > JUMP_WARP:
+                # too far behind, run the chip forward without playing it, notes keep ringing
+                self._skip(h, int(round(self._warp * sr)))
+                self._warp = 0.0
             if not self._started:
                 k = int(round((self._scheduled_start - dac_t) * sr))
                 if k >= frames:
@@ -453,10 +465,7 @@ class GenesisPlayer:
                     if late > 0.25:
                         lib.gb_seek(h, self._anchor + late)
                     else:
-                        skip = -k
-                        if self._scratch is None or len(self._scratch) < skip:
-                            self._scratch = _np.zeros((max(skip, 4096), 2), dtype=_np.float32)
-                        lib.gb_render(h, self._scratch.ctypes.data, skip)
+                        self._skip(h, -k)
                     k = 0
                 self._started = True
             if k > 0:
@@ -478,6 +487,14 @@ class GenesisPlayer:
             if not alive:
                 self._playing = False
                 raise _sd.CallbackStop
+
+    def _skip(self, h, frames: int):
+        if self._scratch is None:
+            self._scratch = _np.zeros((4096, 2), dtype=_np.float32)
+        while frames > 0:
+            n = min(frames, len(self._scratch))
+            self._lib.gb_render(h, self._scratch.ctypes.data, n)
+            frames -= n
 
     def _on_stream_finished(self):
         if self._suppress_finish:

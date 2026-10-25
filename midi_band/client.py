@@ -44,12 +44,14 @@ class BandClient:
         cache_dir: Optional[Path] = None,
         on_change: Optional[Callable[[], None]] = None,
         audio_player=None,
+        genesis_player=None,
     ):
         self.host = host
         self.port = int(port)
         self.name = name or "musician"
         self.player = player
         self.audio_player = audio_player
+        self.genesis = genesis_player
         self.cache_dir = cache_dir
         self.on_change = on_change or (lambda: None)
 
@@ -80,6 +82,10 @@ class BandClient:
         # audio session staging
         self._pending_mix = None
         self._pending_sr: int = 0
+        # vgm session staging, the decoded file plus which chip channels are ours
+        self._pending_vgm: Optional[bytes] = None
+        self._pending_mask: int = 0
+        self._pending_sound: dict = {}
         self._last_rtt: float = 0.0
         self._last_jitter: float = 0.0  # deviation of latest offset sample from smoothed
         self._sync_samples: collections.deque = collections.deque(maxlen=SYNC_SAMPLE_WINDOW)
@@ -105,9 +111,11 @@ class BandClient:
             self.player.stop_playback()
         except Exception:
             pass
-        if self.audio_player is not None:
+        for pl in (self.audio_player, self.genesis):
+            if pl is None:
+                continue
             try:
-                self.audio_player.stop_playback()
+                pl.stop_playback()
             except Exception:
                 pass
         if self._writer is not None:
@@ -136,7 +144,15 @@ class BandClient:
             "assignments": dict(self._all_assignments),
             "server_offset": self._server_offset,
             "mode": self._pending_mode,
+            "looping": bool(s.get("looping")),
+            "engine": s.get("engine") or P.ENGINE_SOUNDFONT,
         }
+
+    def levels(self) -> list:
+        """Meters for our own chip channels while a vgm is playing, empty otherwise."""
+        if self._pending_mode != P.MODE_VGM or self._active is not self.genesis or self.genesis is None:
+            return []
+        return self.genesis.levels()
 
     # ----- main loop -----
 
@@ -285,8 +301,9 @@ class BandClient:
                 # don't let a 0 (full mute) fall through to a default
                 gain = 0.5 if g is None else float(g)
                 self.player.set_gain(gain)
-                if self.audio_player is not None:
-                    self.audio_player.set_gain(gain)
+                for pl in (self.audio_player, self.genesis):
+                    if pl is not None:
+                        pl.set_gain(gain)
             except Exception:
                 pass
             self.on_change()
@@ -351,11 +368,38 @@ class BandClient:
         except Exception:
             pass
 
+    def _genesis_for(self, sound: Optional[dict]):
+        """The genesis player with the band's chip settings applied, None if it can't run here."""
+        g = self.genesis
+        if g is None or not g.available():
+            return None
+        sound = sound or {}
+        g.set_sound(bool(sound.get("ym3438")), float(sound.get("lpf") or 0.0))
+        return g
+
+    async def _nack(self, session: str, reason: str):
+        writer = self._writer
+        if writer is None:
+            return
+        try:
+            writer.write(P.encode({"type": P.NACK, "session": session, "reason": reason}))
+            await writer.drain()
+        except Exception:
+            pass
+
     async def _handle_prepare(self, msg: dict):
-        if str(msg.get("mode") or P.MODE_MIDI) == P.MODE_AUDIO:
+        mode = str(msg.get("mode") or P.MODE_MIDI)
+        if mode == P.MODE_AUDIO:
             return await self._handle_prepare_audio(msg)
-        # midi session, make sure the active player is the synth
+        if mode == P.MODE_VGM:
+            return await self._handle_prepare_vgm(msg)
+        # midi session, make sure the active player is the synth the band picked
         self._active = self.player
+        if str(msg.get("engine") or "") == P.ENGINE_GENESIS:
+            g = self._genesis_for(msg.get("genesis"))
+            if g is None:
+                return await self._nack(str(msg.get("session") or ""), "genesis engine not installed")
+            self._active = g
         self._pending_mode = P.MODE_MIDI
         session = str(msg.get("session") or "")
         song = str(msg.get("song") or "")
@@ -420,6 +464,8 @@ class BandClient:
             return
         if self._pending_mode == P.MODE_AUDIO:
             return await self._handle_play_audio(msg)
+        if self._pending_mode == P.MODE_VGM:
+            return await self._handle_play_vgm(msg)
         if not self._pending_tracks:
             # nothing to do this round
             return
@@ -439,11 +485,77 @@ class BandClient:
         except Exception as e:
             logger.error(f"midi_band: failed to expand events: {e}")
             return
-        self.player.schedule(
+        self._active.schedule(
             events, local_start, self._pending_song,
             self._pending_track_names, self._pending_duration + count_in_lead,
             count_in_lead=count_in_lead,
         )
+        self.on_change()
+
+    # ----- vgm band mode -----
+
+    async def _handle_prepare_vgm(self, msg: dict):
+        session = str(msg.get("session") or "")
+        writer = self._writer
+        if writer is None:
+            return
+        self._pending_mode = P.MODE_VGM
+        self._pending_session = session
+        self._pending_song = str(msg.get("song") or "")
+        self._pending_song_label = str(msg.get("song_label") or "")
+        self._pending_tracks = list(msg.get("tracks") or [])
+        self._pending_track_names = list(msg.get("track_names") or [])
+        self._pending_duration = float(msg.get("duration") or 0.0)
+        self._pending_mask = int(msg.get("mask") or 0)
+        self._pending_sound = dict(msg.get("genesis") or {})
+        self._pending_vgm = None
+        g = self._genesis_for(self._pending_sound)
+        if g is None:
+            return await self._nack(session, "genesis player not installed")
+        self._active = g
+        try:
+            data = base64.b64decode(str(msg.get("file_b64") or ""))
+        except Exception:
+            data = b""
+        if not data:
+            return await self._nack(session, "missing vgm data")
+        if self.cache_dir and self._pending_song:
+            try:
+                self.cache_dir.mkdir(parents=True, exist_ok=True)
+                (self.cache_dir / Path(self._pending_song).name).write_bytes(data)
+            except Exception as e:
+                logger.warning(f"midi_band: cache write failed: {e}")
+        # even with no channels we still run the chip muted, so position and stop stay in step
+        self._pending_vgm = data
+        await self._ping_burst()
+        try:
+            writer.write(P.encode({"type": P.READY, "session": session}))
+            await writer.drain()
+        except Exception:
+            pass
+        self.on_change()
+
+    async def _handle_play_vgm(self, msg: dict):
+        g = self.genesis
+        if self._pending_vgm is None or g is None:
+            return
+        start_at_server = float(msg.get("start_at_server_t") or 0.0)
+        local_start = start_at_server - self._server_offset
+        sound = self._pending_sound
+        try:
+            data = self._pending_vgm
+            loops = int(sound.get("loops", 2))
+            fade = float(sound.get("fade", 8.0))
+            # opening the chip takes a moment for big rips, keep it off the loop
+            await asyncio.get_running_loop().run_in_executor(
+                None, lambda: g.schedule_vgm(
+                    data, local_start, self._pending_song, self._pending_track_names,
+                    self._pending_mask, loops, fade,
+                ),
+            )
+        except Exception as e:
+            logger.error(f"midi_band: vgm schedule failed: {e}")
+            return
         self.on_change()
 
     # ----- audio band mode -----
@@ -581,13 +693,17 @@ class BandClient:
         # quick offset refresh so the lead stays accurate
         await self._ping_burst()
         local_start = start_at_server - self._server_offset
+        target = self.player
+        if str(msg.get("engine") or "") == P.ENGINE_GENESIS:
+            target = self._genesis_for(msg.get("genesis")) or self.player
         if not ticks:
             # no ticks for us this round, still warm the synth so the next
             # song starts instantly
             try:
-                self.player.warmup()
+                target.warmup()
             except Exception:
                 pass
             return
-        self.player.schedule_ticks(ticks, local_start, "soundcheck", duration)
+        self._active = target
+        target.schedule_ticks(ticks, local_start, "soundcheck", duration)
         self.on_change()

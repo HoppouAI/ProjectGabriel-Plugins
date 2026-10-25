@@ -8,6 +8,7 @@ way under the plugin or any other harness.
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import logging
 import re
@@ -22,6 +23,8 @@ from . import conductor as _conductor
 from .player import MidiPlayer
 from .audio_player import AudioPlayer, mix_stems
 from .audio_library import AudioLibrary
+from . import genesis as _genesis
+from . import vgm_library as _vgm
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +33,8 @@ READY_TIMEOUT = 3.0
 # audio clients download + decode their stems before acking, the first play
 # of a song can take a while so give them a lot more room than midi.
 AUDIO_READY_TIMEOUT = 30.0
+# vgm clients decode a few MB of base64 and build the chip state before acking
+VGM_READY_TIMEOUT = 10.0
 # clients ping every 4s, so if we hear nothing for this long the socket is a
 # half-open ghost (client crashed / restarted) and we reap it.
 PEER_IDLE_TIMEOUT = 15.0
@@ -40,8 +45,8 @@ def _now() -> float:
 
 
 def _strip_ext(name: str) -> str:
-    """Drop a trailing .mid / .midi so the chatbox and UI show a clean name."""
-    for ext in (".midi", ".mid"):
+    """Drop a trailing .mid / .midi / .vgm / .vgz so the chatbox and UI show a clean name."""
+    for ext in (".midi", ".mid", ".vgm", ".vgz"):
         if name.lower().endswith(ext):
             return name[: -len(ext)]
     return name
@@ -78,6 +83,8 @@ class BandServer:
         audio_player: Optional[AudioPlayer] = None,
         audio_library_dir: Optional[Path] = None,
         audio_http_port: Optional[int] = None,
+        genesis_player=None,
+        vgm_library_dir: Optional[Path] = None,
     ):
         self.bind = bind or "0.0.0.0"
         self.port = int(port)
@@ -95,6 +102,9 @@ class BandServer:
         self.audio_player = audio_player
         self.audio_library = AudioLibrary(audio_library_dir) if audio_library_dir else None
         self.audio_http_port = int(audio_http_port) if audio_http_port else None
+        # vgm band mode and the genesis fm engine for midi mode share one chip player
+        self.genesis = genesis_player
+        self.vgm_library = _vgm.VgmLibrary(vgm_library_dir) if vgm_library_dir else None
 
         self._server: Optional[asyncio.AbstractServer] = None
         self._peers: Dict[asyncio.StreamWriter, _Peer] = {}
@@ -143,6 +153,15 @@ class BandServer:
         self._tone_on = False
         self._tone_gain = 0.15
 
+        # band wide genesis sound settings, applied by every member at prepare time
+        self._genesis_path = self._presets_path.parent / "genesis.json" if self._presets_path else None
+        self.midi_engine = P.ENGINE_SOUNDFONT
+        self.genesis_ym3438 = False
+        self.genesis_model1 = False
+        self.vgm_loops = 2
+        self.vgm_fade = 8.0
+        self._load_genesis_settings()
+
     # ----- lifecycle -----
 
     def start(self) -> bool:
@@ -162,9 +181,11 @@ class BandServer:
             self.player.stop_playback()
         except Exception:
             pass
-        if self.audio_player is not None:
+        for pl in (self.audio_player, self.genesis):
+            if pl is None:
+                continue
             try:
-                self.audio_player.stop_playback()
+                pl.stop_playback()
             except Exception:
                 pass
         if self._loop is not None and self._loop.is_running():
@@ -190,7 +211,114 @@ class BandServer:
         # mode falls back to the midi player if the audio stack didn't load.
         if self.mode == P.MODE_AUDIO and self.audio_player is not None:
             return self.audio_player
+        if self.mode == P.MODE_VGM and self.genesis is not None:
+            return self.genesis
+        return self._synth()
+
+    def _genesis_ready(self) -> bool:
+        return self.genesis is not None and self.genesis.available()
+
+    def _synth(self):
+        """The player midi mode synthesizes through, the soundfont or the genesis fm bank."""
+        if self.midi_engine == P.ENGINE_GENESIS and self._genesis_ready():
+            return self.genesis
         return self.player
+
+    # ----- genesis settings -----
+
+    def _load_genesis_settings(self):
+        if self._genesis_path is None or not self._genesis_path.exists():
+            return
+        try:
+            data = json.loads(self._genesis_path.read_text("utf-8")) or {}
+        except Exception as e:
+            logger.warning(f"midi_band: could not read genesis settings: {e}")
+            return
+        self._apply_genesis(data, save=False)
+
+    def _save_genesis_settings(self):
+        if self._genesis_path is None:
+            return
+        try:
+            self._genesis_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self._genesis_path.with_suffix(".tmp")
+            tmp.write_text(json.dumps({
+                "engine": self.midi_engine, "ym3438": self.genesis_ym3438,
+                "model1_lpf": self.genesis_model1, "loops": self.vgm_loops, "fade": self.vgm_fade,
+            }, indent=2), "utf-8")
+            tmp.replace(self._genesis_path)
+        except Exception as e:
+            logger.warning(f"midi_band: could not save genesis settings: {e}")
+
+    def _apply_genesis(self, data: dict, save: bool = True):
+        eng = data.get("engine")
+        if eng in (P.ENGINE_SOUNDFONT, P.ENGINE_GENESIS):
+            self.midi_engine = eng
+        if data.get("ym3438") is not None:
+            self.genesis_ym3438 = bool(data.get("ym3438"))
+        if data.get("model1_lpf") is not None:
+            self.genesis_model1 = bool(data.get("model1_lpf"))
+        if data.get("loops") is not None:
+            try:
+                self.vgm_loops = max(0, min(9, int(data.get("loops"))))
+            except (TypeError, ValueError):
+                pass
+        if data.get("fade") is not None:
+            try:
+                self.vgm_fade = max(0.0, min(30.0, float(data.get("fade"))))
+            except (TypeError, ValueError):
+                pass
+        if save:
+            self._save_genesis_settings()
+
+    def genesis_sound(self) -> dict:
+        """What every member applies to its chip, sent on PREPARE."""
+        return {
+            "ym3438": self.genesis_ym3438,
+            "lpf": _genesis.MODEL1_LPF_HZ if self.genesis_model1 else 0.0,
+            "loops": self.vgm_loops,
+            "fade": self.vgm_fade,
+        }
+
+    def genesis_settings(self) -> dict:
+        ready = self._genesis_ready()
+        return {
+            "available": ready,
+            "reason": "" if ready else (self.genesis.unavailable_reason() if self.genesis is not None else "genesis player not set up"),
+            "engine": self.midi_engine,
+            "ym3438": self.genesis_ym3438,
+            "model1_lpf": self.genesis_model1,
+            "loops": self.vgm_loops,
+            "fade": self.vgm_fade,
+        }
+
+    def set_genesis_settings(self, data: dict) -> dict:
+        if data.get("engine") == P.ENGINE_GENESIS and not self._genesis_ready():
+            return {"result": "error", "message": "genesis engine unavailable: " + self.genesis_settings()["reason"]}
+        before_engine = self.midi_engine
+        self._apply_genesis(data or {})
+        if self.midi_engine != before_engine and self.mode == P.MODE_MIDI:
+            # the other engine owns transport now, stop whatever the old one was playing
+            for pl in (self.player, self.genesis):
+                try:
+                    if pl is not None:
+                        pl.stop_playback()
+                except Exception:
+                    pass
+            # instrument overrides point at the old engine's bank
+            self._track_programs = {}
+        if self.mode == P.MODE_VGM and self._loaded_song:
+            self._refresh_vgm_duration()
+        self.on_change()
+        out = self.genesis_settings()
+        out["result"] = "ok"
+        return out
+
+    def levels(self) -> dict:
+        """Live per channel meters from the host's own chip, vgm mode only."""
+        if self.mode != P.MODE_VGM or self.genesis is None:
+            return {"channels": _genesis.CHANNELS, "levels": []}
+        return {"channels": _genesis.CHANNELS, "levels": self.genesis.levels()}
 
     def active_status(self) -> dict:
         return self._active().status()
@@ -199,11 +327,15 @@ class BandServer:
         return self.mode
 
     def set_mode(self, mode: str) -> dict:
-        m = P.MODE_AUDIO if str(mode).lower() == P.MODE_AUDIO else P.MODE_MIDI
+        m = str(mode).lower()
+        if m not in P.MODES:
+            m = P.MODE_MIDI
         if m == self.mode:
             return {"result": "ok", "mode": self.mode}
         if m == P.MODE_AUDIO and self.audio_player is None:
             return {"result": "error", "message": "audio mode unavailable, install sounddevice + soundfile"}
+        if m == P.MODE_VGM and not self._genesis_ready():
+            return {"result": "error", "message": "vgm mode unavailable: " + self.genesis_settings()["reason"]}
         # stop playback and drop the loaded song, track indices don't carry
         # across modes
         try:
@@ -423,13 +555,15 @@ class BandServer:
             "mode": self.mode,
             "parse_mode": self._parse_mode,
             "resolved_parse_mode": self._resolved_parse_mode,
+            "looping": bool(self._loaded_info.get("looping")),
+            "vgm": self._loaded_info.get("vgm"),
         }
 
     def list_soundfont_presets(self) -> list:
         """Instruments the host's soundfont actually ships, for the UI's
         per-track instrument picker. [{bank, program, name}], can be empty."""
         try:
-            return self.player.list_presets()
+            return self._synth().list_presets()
         except Exception:
             return []
 
@@ -577,6 +711,76 @@ class BandServer:
             "instruction": (
                 "Now assign stems to bandmates with assignBandTracks or call "
                 "autoAssignBandTracks for an automatic split, then call startMidiBand."
+            ),
+        }
+
+    # ----- vgm band mode -----
+
+    def list_vgm_songs(self) -> list:
+        if self.vgm_library is None:
+            return []
+        out = self.vgm_library.list_songs()
+        for s in out:
+            s["display"] = self.song_display_name(s["name"])
+        return out
+
+    def add_vgm(self, filename: str, data: bytes) -> dict:
+        if self.vgm_library is None:
+            return {"result": "error", "message": "vgm library unavailable"}
+        return self.vgm_library.add(filename, data)
+
+    def delete_vgm(self, name: str) -> dict:
+        if self.vgm_library is None:
+            return {"result": "error", "message": "vgm library unavailable"}
+        res = self.vgm_library.delete(name)
+        if res.get("result") == "ok" and self.mode == P.MODE_VGM and res.get("deleted") == self._loaded_song:
+            self._loaded_song = None
+            self._loaded_path = None
+            self._loaded_info = None
+            self._assignments = {}
+            self._host_tracks = []
+            self.on_change()
+        return res
+
+    def _refresh_vgm_duration(self):
+        info = (self._loaded_info or {}).get("vgm") or {}
+        dur, forever = _vgm.song_duration(info, self.vgm_loops, self.vgm_fade)
+        self._loaded_info["duration"] = dur
+        self._loaded_info["looping"] = forever
+
+    def load_vgm_song(self, query: str) -> dict:
+        if self.vgm_library is None:
+            return {"result": "error", "message": "vgm library unavailable"}
+        if not self._genesis_ready():
+            return {"result": "error", "message": "vgm mode unavailable: " + self.genesis_settings()["reason"]}
+        path = self.vgm_library.find(query)
+        if path is None:
+            return {"result": "error", "message": f"no vgm matching '{query}'"}
+        info = self.vgm_library.info(path.name)
+        if not info:
+            return {"result": "error", "message": f"couldn't read {path.name}"}
+        tracks = _vgm.tracks_for(info)
+        self.mode = P.MODE_VGM
+        self._loaded_song = path.name
+        self._loaded_path = path
+        self._loaded_info = {"tracks": tracks, "duration": 0.0, "vgm": info}
+        self._refresh_vgm_duration()
+        self._assignments = {}
+        self._host_tracks = []
+        self._track_programs = {}
+        self._active_preset = None
+        self.on_change()
+        return {
+            "result": "ok",
+            "song": path.name,
+            "title": info.get("title"),
+            "game": info.get("game"),
+            "duration": self._loaded_info["duration"],
+            "looping": self._loaded_info["looping"],
+            "tracks": [t for t in tracks if t["note_count"] > 0],
+            "instruction": (
+                "Each track is one sound chip channel. Assign them to bandmates with "
+                "assignBandTracks or autoAssignBandTracks, then call startMidiBand."
             ),
         }
 
@@ -941,7 +1145,13 @@ class BandServer:
         fn = str(filename or "")
         if not fn:
             return ""
-        return self._song_names.get(fn) or _strip_ext(fn)
+        if fn in self._song_names:
+            return self._song_names[fn]
+        if _vgm.is_vgm_name(fn) and self.vgm_library is not None:
+            info = self.vgm_library.info(fn) or {}
+            if info.get("title"):
+                return str(info["title"])
+        return _strip_ext(fn)
 
     def song_display_label(self) -> str:
         """What the chatbox should show right now: the live preset's name if a
@@ -953,19 +1163,21 @@ class BandServer:
         return self.song_display_name(self._loaded_song)
 
     def rename_song(self, filename: str, display: str) -> dict:
-        """Give a midi file a friendly display name. An empty name (or one
-        that matches the default) clears the override."""
+        """Give a midi or vgm file a friendly display name, empty (or the default) clears it."""
         fn = str(filename or "").strip()
         if not fn:
             return {"result": "error", "message": "filename required"}
-        if not (self.library_dir / fn).exists():
+        if _vgm.is_vgm_name(fn):
+            if self.vgm_library is None or self.vgm_library.path(fn) is None:
+                return {"result": "error", "message": f"'{fn}' is not in the vgm library"}
+        elif not (self.library_dir / fn).exists():
             return {"result": "error", "message": f"'{fn}' is not in the library"}
         disp = re.sub(r"\s+", " ", str(display or "").strip())
         disp = re.sub(r"[\x00-\x1f]", "", disp)[:80].strip()
-        if disp and disp != _strip_ext(fn):
+        # compare against the default name, which for a vgm is its gd3 title
+        self._song_names.pop(fn, None)
+        if disp and disp != self.song_display_name(fn):
             self._song_names[fn] = disp
-        else:
-            self._song_names.pop(fn, None)
         self._save_song_names()
         self.on_change()
         return {"result": "ok", "file": fn, "display": self.song_display_name(fn)}
@@ -1012,6 +1224,10 @@ class BandServer:
             if pmode == P.MODE_AUDIO:
                 available = bool(song) and self.audio_library is not None and (
                     self.audio_library.song_info(song) is not None
+                )
+            elif pmode == P.MODE_VGM:
+                available = bool(song) and self.vgm_library is not None and (
+                    self.vgm_library.path(song) is not None
                 )
             else:
                 available = bool(song) and ((self.library_dir / song).exists() or song == loaded)
@@ -1083,13 +1299,17 @@ class BandServer:
         # mode, so the track indices line up
         p_parse = pr.get("parse_mode", "auto")
         need_reload = song != self._loaded_song
-        if pmode != P.MODE_AUDIO and p_parse != self._parse_mode:
+        if pmode == P.MODE_MIDI and p_parse != self._parse_mode:
             need_reload = True
         if need_reload:
             if pmode == P.MODE_AUDIO:
                 if self.audio_library is None or self.audio_library.song_info(song) is None:
                     return {"result": "error", "message": f"'{song}' is not in the audio library"}
                 res = self.load_audio_song(song)
+            elif pmode == P.MODE_VGM:
+                if self.vgm_library is None or self.vgm_library.path(song) is None:
+                    return {"result": "error", "message": f"'{song}' is not in the vgm library"}
+                res = self.load_vgm_song(song)
             else:
                 if not (self.library_dir / song).exists():
                     return {"result": "error", "message": f"'{song}' is not in the library"}
@@ -1164,6 +1384,8 @@ class BandServer:
         async with self._dispatch_lock:
             if self.mode == P.MODE_AUDIO:
                 return await self._start_audio_playback_locked()
+            if self.mode == P.MODE_VGM:
+                return await self._start_vgm_playback_locked()
             return await self._start_playback_locked()
 
     async def _start_playback_locked(self) -> dict:
@@ -1183,6 +1405,9 @@ class BandServer:
         file_b64 = midi_utils.load_midi_b64(self._loaded_path)
         duration = self._loaded_info["duration"]
         track_info = self._loaded_info["tracks"]
+        synth = self._synth()
+        engine = P.ENGINE_GENESIS if synth is self.genesis else P.ENGINE_SOUNDFONT
+        sound = self.genesis_sound()
 
         # phase 1: send each peer their personal prepare with only their tracks
         peers_at_prepare = list(self._peers.values())
@@ -1208,6 +1433,8 @@ class BandServer:
                     "duration": duration,
                     "count_in_beats": self.count_in_beats,
                     "count_in_bpm": self.count_in_bpm,
+                    "engine": engine,
+                    "genesis": sound,
                 }))
                 await peer.writer.drain()
             except Exception as e:
@@ -1243,6 +1470,8 @@ class BandServer:
         await self._broadcast(play_msg)
 
         # also schedule local host playback
+        if synth is self.genesis:
+            synth.set_sound(sound["ym3438"], sound["lpf"])
         host_tracks = self._host_tracks
         host_track_names = [track_info[i].get("display_label") or track_info[i]["name"] for i in host_tracks if 0 <= i < len(track_info)]
         if host_tracks:
@@ -1251,18 +1480,18 @@ class BandServer:
             events, count_in_lead = midi_utils.with_count_in(
                 events, self.count_in_beats, self.count_in_bpm
             )
-            self.player.schedule(events, start_at, self._loaded_song,
-                                 host_track_names, duration + count_in_lead,
-                                 count_in_lead=count_in_lead)
+            synth.schedule(events, start_at, self._loaded_song,
+                           host_track_names, duration + count_in_lead,
+                           count_in_lead=count_in_lead)
         else:
             # host plays nothing this round, run a silent clock so the band's
             # transport still shows on the webui (position ticks, stop works)
             events, count_in_lead = midi_utils.silent_clock(
                 duration, self.count_in_beats, self.count_in_bpm
             )
-            self.player.schedule(events, start_at, self._loaded_song, [],
-                                 duration + count_in_lead,
-                                 count_in_lead=count_in_lead)
+            synth.schedule(events, start_at, self._loaded_song, [],
+                           duration + count_in_lead,
+                           count_in_lead=count_in_lead)
         self.on_change()
         return {
             "result": "ok",
@@ -1385,6 +1614,91 @@ class BandServer:
             "peers_nack": nacks,
         }
 
+    async def _start_vgm_playback_locked(self) -> dict:
+        if not self._loaded_info or self._loaded_path is None:
+            return {"result": "error", "message": "no song loaded"}
+        if not self._genesis_ready():
+            return {"result": "error", "message": "vgm mode unavailable: " + self.genesis_settings()["reason"]}
+        tracks = self._loaded_info["tracks"]
+        # nothing assigned: host plays every channel the song uses (solo mode)
+        if not self._assignments and not self._host_tracks:
+            self._host_tracks = [t["index"] for t in tracks if t["note_count"] > 0]
+        try:
+            data = self._loaded_path.read_bytes()
+        except Exception as e:
+            return {"result": "error", "message": f"failed to read vgm: {e}"}
+        file_b64 = base64.b64encode(_vgm.compressed(data)).decode("ascii")
+        sound = self.genesis_sound()
+        duration = self._loaded_info["duration"]
+        looping = bool(self._loaded_info.get("looping"))
+        session = uuid.uuid4().hex[:12]
+
+        def labels(idxs):
+            return [tracks[i].get("display_label") or tracks[i]["name"] for i in idxs if 0 <= i < len(tracks)]
+
+        peers_at_prepare = list(self._peers.values())
+        for p in peers_at_prepare:
+            p.ready_session = None
+            p.nack_reason = None
+        for peer in peers_at_prepare:
+            idxs = self._assignments.get(peer.name, [])
+            try:
+                peer.writer.write(P.encode({
+                    "type": P.PREPARE,
+                    "mode": P.MODE_VGM,
+                    "session": session,
+                    "song": self._loaded_song,
+                    "song_label": self.song_display_label(),
+                    "file_b64": file_b64,
+                    "tracks": idxs,
+                    "track_names": labels(idxs),
+                    "mask": _genesis.channel_mask(idxs),
+                    "duration": duration,
+                    "looping": looping,
+                    "genesis": sound,
+                }))
+                await peer.writer.drain()
+            except Exception as e:
+                logger.warning(f"midi_band: vgm prepare to {peer.name} failed: {e}")
+                peer.nack_reason = "send failed"
+                peer.ready_session = session
+
+        if peers_at_prepare:
+            deadline = _now() + VGM_READY_TIMEOUT
+            while _now() < deadline:
+                if all(p.ready_session == session for p in peers_at_prepare):
+                    break
+                await asyncio.sleep(0.05)
+        ready_count = sum(1 for p in peers_at_prepare if p.ready_session == session and p.nack_reason is None)
+        nacks = [f"{p.name}: {p.nack_reason}" for p in peers_at_prepare if p.nack_reason]
+
+        start_at = _now() + self.lead
+        await self._broadcast(P.encode({
+            "type": P.PLAY,
+            "session": session,
+            "start_at_server_t": start_at,
+        }))
+        # the host always runs its chip, muted if it has no channels, so the
+        # transport clock and the channel meters keep going
+        g = self.genesis
+        g.set_sound(sound["ym3438"], sound["lpf"])
+        host_labels = labels(self._host_tracks)
+        ok = g.schedule_vgm(data, start_at, self._loaded_song, host_labels,
+                            _genesis.channel_mask(self._host_tracks), sound["loops"], sound["fade"])
+        self.on_change()
+        if not ok:
+            return {"result": "error", "message": "host genesis player failed to start"}
+        return {
+            "result": "ok",
+            "session": session,
+            "song": self._loaded_song,
+            "starts_in_seconds": round(self.lead, 2),
+            "host_tracks": host_labels,
+            "peers_total": len(peers_at_prepare),
+            "peers_ready": ready_count,
+            "peers_nack": nacks,
+        }
+
     async def soundcheck(self, duration: float = 10.0, bpm: float = 120.0) -> dict:
         # synth-only sync test: each band member plays a percussion note on
         # alternating beats at given bpm, for `duration` seconds. doubles as
@@ -1408,6 +1722,12 @@ class BandServer:
 
         session = uuid.uuid4().hex[:12]
         start_at = _now() + self.lead
+        # vgm mode and the genesis engine count off on the fm chip, everyone there has it
+        synth = self.genesis if self.mode == P.MODE_VGM and self._genesis_ready() else self._synth()
+        engine = P.ENGINE_GENESIS if synth is self.genesis else P.ENGINE_SOUNDFONT
+        sound = self.genesis_sound()
+        if synth is self.genesis:
+            synth.set_sound(sound["ym3438"], sound["lpf"])
 
         for peer in list(self._peers.values()):
             ticks = plan.get(peer.name) or []
@@ -1419,6 +1739,8 @@ class BandServer:
                     "ticks": ticks,
                     "duration": float(duration),
                     "bpm": float(bpm),
+                    "engine": engine,
+                    "genesis": sound,
                 }))
                 await peer.writer.drain()
             except Exception as e:
@@ -1426,7 +1748,7 @@ class BandServer:
 
         host_ticks = plan.get(self.instance_name) or []
         if host_ticks:
-            self.player.schedule_ticks(host_ticks, start_at, "soundcheck", float(duration))
+            synth.schedule_ticks(host_ticks, start_at, "soundcheck", float(duration))
 
         self.on_change()
         return {
@@ -1477,9 +1799,11 @@ class BandServer:
         # sets everyone, host and clients, to the same gain. set both local
         # players so the level sticks across a mode switch.
         applied = self.player.set_gain(level)
-        if self.audio_player is not None:
+        for pl in (self.audio_player, self.genesis):
+            if pl is None:
+                continue
             try:
-                self.audio_player.set_gain(level)
+                pl.set_gain(level)
             except Exception:
                 pass
         await self._broadcast(P.encode({"type": P.VOLUME, "gain": applied}))

@@ -33,6 +33,7 @@ from .chatbox import BandChatbox
 from .client import BandClient
 from .player import MidiPlayer
 from .audio_player import AudioPlayer
+from .genesis import GenesisPlayer
 from .server import BandServer
 from .webui_server import WebUiServer
 
@@ -67,7 +68,7 @@ def _load_local_config(plugin_dir: Path) -> Dict[str, Any]:
 
 class MidiBandPlugin(Plugin):
     name = "midi_band"
-    version = "0.21.0"
+    version = "0.22.0"
     description = "Multiple Gabriel instances on a LAN form a band, each plays different MIDI tracks (or audio stems) of the same song in sync"
     author = "HoppouAI"
 
@@ -133,6 +134,14 @@ class MidiBandPlugin(Plugin):
         audio_player = AudioPlayer(gain=gain, device=audio_device)
         audio_songs_dir = ctx.data_dir() / "audio_songs"
 
+        # emulated genesis chips: vgm band mode, plus the optional fm engine for midi mode
+        genesis_player = GenesisPlayer(gain=gain, device=audio_device)
+        vgm_lib = cfg("vgm_library_dir")
+        vgm_dir = Path(str(vgm_lib)).expanduser() if vgm_lib else plugin_dir / "vgm"
+        vgm_dir.mkdir(parents=True, exist_ok=True)
+        if not genesis_player.available():
+            ctx.logger.info(f"midi_band: vgm mode off, {genesis_player.unavailable_reason()}")
+
         if role == "host":
             webui_enabled = bool(cfg("webui_enabled", True))
             webui_bind = str(cfg("webui_bind", "0.0.0.0") or "0.0.0.0")
@@ -152,6 +161,8 @@ class MidiBandPlugin(Plugin):
                 audio_player=audio_player,
                 audio_library_dir=audio_songs_dir,
                 audio_http_port=webui_port,
+                genesis_player=genesis_player,
+                vgm_library_dir=vgm_dir,
             )
             BandTools._server = server
             BandTools._client = None
@@ -159,6 +170,7 @@ class MidiBandPlugin(Plugin):
             # webui blank out immediately instead of waiting for poll
             player.on_finished = server.on_change
             audio_player.on_finished = server.on_change
+            genesis_player.on_finished = server.on_change
             chatbox = BandChatbox(lambda: _host_chatbox_status(server))
             ctx.subscribe("startup", lambda: server.start())
             ctx.subscribe("shutdown", lambda: server.stop())
@@ -184,11 +196,13 @@ class MidiBandPlugin(Plugin):
                 player=player,
                 cache_dir=cache_dir,
                 audio_player=audio_player,
+                genesis_player=genesis_player,
             )
             BandTools._server = None
             BandTools._client = client
             player.on_finished = client.on_change
             audio_player.on_finished = client.on_change
+            genesis_player.on_finished = client.on_change
             chatbox = BandChatbox(lambda: client.status())
             ctx.subscribe("startup", lambda: client.start())
             ctx.subscribe("shutdown", lambda: client.stop())
@@ -203,6 +217,7 @@ class MidiBandPlugin(Plugin):
 
         ctx.subscribe("shutdown", lambda: player.shutdown())
         ctx.subscribe("shutdown", lambda: audio_player.shutdown())
+        ctx.subscribe("shutdown", lambda: genesis_player.shutdown())
 
         if not player.available():
             if soundfont is None:
