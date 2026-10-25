@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Callable, List, Optional
 from urllib.parse import quote
 
+from . import genesis as _genesis
 from . import midi_utils
 from . import protocol as P
 from .player import MidiPlayer
@@ -149,10 +150,12 @@ class BandClient:
         }
 
     def levels(self) -> list:
-        """Meters for our own chip channels while a vgm is playing, empty otherwise."""
-        if self._pending_mode != P.MODE_VGM or self._active is not self.genesis or self.genesis is None:
+        """(channel, level) for the chip channels we play while a vgm runs, empty otherwise."""
+        g = self.genesis
+        if self._pending_mode != P.MODE_VGM or self._active is not g or g is None or not g.is_playing():
             return []
-        return self.genesis.levels()
+        mask = g.mask()
+        return [(ch, v) for i, (ch, v) in enumerate(zip(_genesis.CHANNELS, g.levels())) if mask >> i & 1]
 
     # ----- main loop -----
 

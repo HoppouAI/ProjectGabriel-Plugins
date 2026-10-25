@@ -44,12 +44,14 @@ if str(_PARENT) not in sys.path:
 from midi_band.client import BandClient  # noqa: E402
 from midi_band.player import MidiPlayer  # noqa: E402
 from midi_band.audio_player import AudioPlayer, audio_import_error  # noqa: E402
+from midi_band.genesis import GenesisPlayer  # noqa: E402
 from midi_band import protocol as P      # noqa: E402
 
 from cli_ui import (  # noqa: E402
     setup_logging,
     print_banner,
     make_status_printer,
+    METER,
 )
 
 
@@ -321,10 +323,13 @@ def main():
     # device when not set so existing single-device setups keep working
     audio_out = audio_device if audio_device else device
     audio_player = AudioPlayer(gain=gain, device=audio_out if audio_out else None)
+    # genesis chip for vgm mode and the genesis fm midi engine, shares the stem device
+    genesis_player = GenesisPlayer(gain=gain, device=audio_out if audio_out else None)
 
     midi_ok = player.available()
     audio_ok = audio_player.available()
-    if not midi_ok and not audio_ok:
+    genesis_ok = genesis_player.available()
+    if not midi_ok and not audio_ok and not genesis_ok:
         err = audio_import_error()
         log.error(
             "this client can't make sound: no usable soundfont for midi mode "
@@ -335,18 +340,20 @@ def main():
         )
         sys.exit(1)
     if not midi_ok:
-        log.info("no soundfont, this bandmate only plays in audio band mode")
+        log.info("no soundfont, this bandmate sits out soundfont midi but still plays audio band and genesis")
     if not audio_ok:
         log.info(
             "audio band deps missing (sounddevice/soundfile/numpy), this "
             "bandmate only plays in midi mode"
         )
+    if not genesis_ok:
+        log.info(f"genesis chip unavailable ({genesis_player.unavailable_reason()}), vgm mode will be skipped")
 
     print_banner(
         name=str(name),
         host=str(host),
         port=port,
-        soundfont=str(sf_path) if sf_path else "(none, audio band only)",
+        soundfont=str(sf_path) if sf_path else "(none)",
         gain=gain,
         driver=str(driver) if driver else None,
         device=str(device) if device else None,
@@ -363,8 +370,17 @@ def main():
         player=player,
         cache_dir=cache,
         audio_player=audio_player,
+        genesis_player=genesis_player,
     )
     client.on_change = make_status_printer(client.status, log)
+
+    def _meter_loop():
+        while True:
+            try:
+                METER.draw(client.levels())
+            except Exception:
+                pass
+            time.sleep(0.12)
 
     async def run():
         client.start()
@@ -372,6 +388,7 @@ def main():
         threading.Thread(
             target=_rename_audio_session_loop, args=(str(name), log), daemon=True
         ).start()
+        threading.Thread(target=_meter_loop, name="midi_band-meters", daemon=True).start()
         stop = asyncio.Event()
         loop = asyncio.get_running_loop()
 
@@ -387,12 +404,14 @@ def main():
 
         log.info(
             f"midi_band standalone client '{name}' connecting to "
-            f"{host}:{port}, soundfont={sf_path.name}"
+            f"{host}:{port}, soundfont={sf_path.name if sf_path else 'none'}"
         )
         await stop.wait()
         client.stop()
+        METER.clear()
         player.shutdown()
         audio_player.shutdown()
+        genesis_player.shutdown()
 
     try:
         asyncio.run(run())

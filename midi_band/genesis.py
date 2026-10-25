@@ -641,6 +641,9 @@ class GenesisPlayer:
             self._lib.gb_set_gain(h, g * 2.0)
         return g
 
+    def mask(self) -> int:
+        return self._mask
+
     def levels(self) -> List[float]:
         """Peak level per channel since the last call, CHANNELS order."""
         with self._lock:

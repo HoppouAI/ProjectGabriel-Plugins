@@ -91,10 +91,10 @@ a clear message.
 - `--device` -- output device name. Blank = system default. Set to a
   specific device (e.g. a virtual audio cable) to route this client's
   audio somewhere specific. See "Multiple instances" below.
-- `--audio-device` -- output device for **audio band mode** (uploaded
-  stems, played through sounddevice). Blank = use `--device`. Set it
-  only if stem playback should go somewhere different than the
-  fluidsynth output.
+- `--audio-device`: output device for **audio band mode** (uploaded
+  stems, played through sounddevice) and **Genesis mode**. Blank = use
+  `--device`. Set it only if stem or chip playback should go somewhere
+  different than the fluidsynth output.
 
 ## Multiple instances (one bandmate per VRChat window)
 
@@ -120,7 +120,8 @@ a free-text entry, which still works.
 The launcher lets you add as many bandmate cards as you want, each
 with its own name, output device, soundfont and gain slider. The
 **Audio out** field on each card targets audio band mode (uploaded
-stems) separately, leave it blank to reuse the Output device.
+stems) and Genesis mode separately, leave it blank to reuse the Output
+device.
 Start/stop them individually or use Start all / Stop all. The roster
 persists to `bandmates.yml` and autosaves on quit.
 
@@ -184,6 +185,13 @@ expects the playback (input) side, since that's where it sends audio.
 5. Decode the assigned tracks into a sorted event list and schedule
    them through fluidsynth so the very first note lines up with the
    host (and every other bandmate) within ~30ms on a quiet LAN.
+
+In **Genesis mode** the host sends the `.vgm` rip instead of a MIDI
+file and the client runs its own emulated Genesis chip, letting only
+its assigned chip channels through. While a rip plays, the bottom line
+of the console shows a small level meter for each of your channels.
+The chip library ships in `../native/`, nothing else to install on
+Windows.
 
 Ctrl+C to quit.
 

@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import logging
 import sys
-from typing import Callable, Optional
+import threading
+from typing import Callable, List, Optional, Tuple
 
 try:
     from colorama import just_fix_windows_console
@@ -77,6 +78,52 @@ class ColoredFormatter(logging.Formatter):
         )
 
 
+class MeterLine:
+    """One self redrawing line of channel meters under the log while a vgm plays."""
+
+    BARS = " ▁▂▃▄▅▆▇█"
+
+    def __init__(self, stream=None):
+        self.stream = stream or sys.stdout
+        self.lock = threading.RLock()
+        self.shown = False
+        self.enabled = bool(getattr(self.stream, "isatty", lambda: False)())
+
+    def draw(self, levels: List[Tuple[str, float]]):
+        if not self.enabled:
+            return
+        if not levels:
+            self.clear()
+            return
+        parts = []
+        for name, v in levels:
+            n = max(0, min(len(self.BARS) - 1, int(round(v ** 0.5 * (len(self.BARS) - 1)))))
+            color = C.B_GREEN if n >= 2 else C.DIM
+            parts.append(f"{C.DIM}{name}{C.RST} {color}{self.BARS[n] * 3}{C.RST}")
+        with self.lock:
+            self.stream.write("\r\033[K  " + "  ".join(parts))
+            self.stream.flush()
+            self.shown = True
+
+    def clear(self):
+        with self.lock:
+            if self.shown:
+                self.stream.write("\r\033[K")
+                self.stream.flush()
+                self.shown = False
+
+
+METER = MeterLine()
+
+
+class _MeterAwareHandler(logging.StreamHandler):
+    # wipe the meter line first so log lines dont land on the end of it
+    def emit(self, record):
+        with METER.lock:
+            METER.clear()
+            super().emit(record)
+
+
 def setup_logging(level: str = "INFO"):
     _enable_ansi()
     lvl = getattr(logging, str(level).upper(), logging.INFO)
@@ -84,7 +131,7 @@ def setup_logging(level: str = "INFO"):
     root.setLevel(lvl)
     for h in root.handlers[:]:
         root.removeHandler(h)
-    handler = logging.StreamHandler(sys.stdout)
+    handler = _MeterAwareHandler(sys.stdout)
     handler.setFormatter(ColoredFormatter())
     root.addHandler(handler)
     # quiet asyncio noise on disconnects
