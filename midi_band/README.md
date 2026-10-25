@@ -6,7 +6,7 @@ bass to another, lead to itself, etc), and on `startMidiBand` every
 bandmate plays their assigned tracks at the exact same moment. Each
 side shows the song name and its own track list in the VRChat chatbox.
 
-There are two modes, flipped from a toggle in the web control room:
+There are three modes, flipped from a toggle in the web control room:
 
 - **MIDI band** (default): the host ships a MIDI file, every bandmate
   synthesizes their assigned tracks locally through a soundfont.
@@ -14,6 +14,10 @@ There are two modes, flipped from a toggle in the web control room:
   guitar, synth, up to 12 per song, eg the split output of a stem
   separator), the host streams each bandmate their assigned stems and
   everyone plays them back in sync. No soundfont needed for this mode.
+- **Genesis**: plays `.vgm` / `.vgz` Sega Genesis music rips on an
+  emulated YM2612 + PSG. Every chip channel (FM 1 to 6, DAC drums, the
+  three PSG squares and the noise channel) is its own assignable track,
+  and every bandmate runs their own copy of the chip in realtime.
 
 A standalone client ships in the same folder so people can join the
 band without installing Project Gabriel at all, just Python plus a
@@ -250,6 +254,66 @@ Notes:
   missing the toggle reports audio mode is unavailable and MIDI mode
   keeps working.
 
+## Genesis mode (VGM)
+
+Flip the **Genesis** toggle in the control room to play game music rips
+instead. [vgmrips.net](https://vgmrips.net) has packs for almost every
+Genesis / Mega Drive game, grab one and unzip it.
+
+How to use it:
+
+1. Toggle the control room to **Genesis**.
+2. In the Library tab, drop `.vgm` or `.vgz` files on the uploader (or
+   copy them straight into the plugin's `vgm/` folder). The library
+   shows each song's title and game from the rip's own tags.
+3. Hit **Load**. The board shows one track per chip channel that the
+   song actually uses: FM 1 to FM 6, DAC drums, PSG square 1 to 3 and
+   PSG noise. Unused channels are hidden.
+4. Assign channels to bandmates the same way as MIDI tracks.
+5. Hit play. The host sends each bandmate the rip, everyone runs the
+   whole chip and only lets their own channels through, so it all
+   stays sample locked to the same song position.
+
+While a rip plays, every chip on the board has a live level meter so
+you can see who is actually making sound at that moment.
+
+The settings panel under the transport is band wide:
+
+- **Chip**: `YM2612` is the original Model 1 chip with its gritty
+  distortion, `YM3438` is the cleaner chip from later consoles.
+- **Model 1 filter**: a low pass that copies the muffled output of a
+  Model 1 console.
+- **Loops**: how many times the looping part of the song plays before
+  it fades out (1, 2, 3, or Forever, which plays until you hit stop).
+
+Sound changes apply on the next play.
+
+### Genesis FM for MIDI
+
+In MIDI mode the same panel has a **Synth** switch. Pick **Genesis FM**
+and every bandmate plays the MIDI through an emulated YM2612 with a
+built in FM instrument bank instead of their soundfont, so the whole
+band sounds like a Genesis game. The instrument picker on each track
+lists the FM bank's patches while this is on. Bandmates that cannot run
+the chip report it on the Sync tab and sit the song out.
+
+Notes:
+
+- The chip emulator is a small native library that ships prebuilt for
+  Windows in `native/genesisband.dll`. It is built from
+  [GenesisBand](https://github.com/BarricadeDev/GenesisBand), which is
+  based on [Nuked-OPN2](https://github.com/nukeykt/Nuked-OPN2). On
+  other systems build it from that repo and set the `GENESISBAND_LIB`
+  environment variable to the built library's path.
+- Needs `sounddevice` and `numpy`, same as audio band mode. The chip
+  plays through the `audio_device` output.
+- Rips are kept on the host in the plugin's `vgm/` folder. To use a
+  different folder, open `config.yml`, find the `midi_band:` section
+  and set `vgm_library_dir`.
+- Sync works like the other modes, plus each bandmate's chip keeps
+  checking its position against the host while it plays and quietly
+  pulls itself back in line if it drifts.
+
 ## Tools the AI can call (host only)
 
 Run these in this order for the typical flow:
@@ -288,7 +352,8 @@ uv run standalone_client.py `
 ```
 
 Standalone clients dont need a midi library of their own, the host
-ships them the file each time you start a song. Files land in the
+ships them the file each time you start a song. Genesis mode works on
+standalone clients too, no soundfont needed for it. Files land in the
 cache dir so you can inspect them later if you want.
 
 ## Chatbox

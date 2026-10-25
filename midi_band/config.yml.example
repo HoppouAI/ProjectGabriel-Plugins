@@ -37,6 +37,10 @@ soundfont: "sfx/soundfonts/default.sf2"
 # setup.
 library_dir: ""
 
+# Folder of .vgm / .vgz rips for Genesis mode. Host only.
+# Default (when blank): the plugin's own vgm/ subfolder.
+vgm_library_dir: ""
+
 # Synth output gain 0.0 - 2.0.
 synth_gain: 0.5
 
@@ -46,7 +50,7 @@ synth_gain: 0.5
 # mac:     "coreaudio"
 audio_driver: ""
 
-# Output device for AUDIO BAND mode (the stem player, separate from the
+# Output device for AUDIO BAND and GENESIS mode (separate from the
 # fluidsynth driver above). Accepts a device index or a name substring,
 # eg "CABLE Input" to route this bandmate into a virtual cable. Blank =
 # system default. Needs sounddevice + soundfile + numpy installed.
