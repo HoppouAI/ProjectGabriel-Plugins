@@ -59,7 +59,8 @@ export function Transport({ status, isHost, audioMode, onAction }: Props) {
   const songLabel = status?.song_label || song;
   const dur = Number(status?.duration || 0);
   const pos = Number(status?.position || 0);
-  const pct = dur > 0 ? Math.min(100, (pos / dur) * 100) : 0;
+  const looping = !!status?.looping;
+  const pct = looping ? 100 : dur > 0 ? Math.min(100, (pos / dur) * 100) : 0;
 
   let state = "Idle";
   let stateClass = "idle";
@@ -160,7 +161,7 @@ export function Transport({ status, isHost, audioMode, onAction }: Props) {
             <div className="cb-now__line">
               <span className={`pill pill--${stateClass}`}>{state}</span>
               <span className="cb-now__time">
-                {fmtTime(pos)} / {fmtTime(dur)}
+                {fmtTime(pos)} / {looping ? "∞" : fmtTime(dur)}
               </span>
               <span className="cb-now__mates" title={matesLabel}>
                 {memberCount} on stage
@@ -248,7 +249,10 @@ export function Transport({ status, isHost, audioMode, onAction }: Props) {
         </div>
       </div>
 
-      <div className="cb-seek" title={`${fmtTime(pos)} / ${fmtTime(dur)}`}>
+      <div
+        className={`cb-seek${looping ? " cb-seek--loop" : ""}`}
+        title={looping ? "loops until stopped" : `${fmtTime(pos)} / ${fmtTime(dur)}`}
+      >
         <div className="cb-seek__fill" style={{ width: `${pct}%` }} />
       </div>
     </section>

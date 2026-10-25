@@ -5,7 +5,15 @@ import { api } from "../api";
 import { fmtSize } from "../hooks";
 import { useToast } from "./Toasts";
 
-export function Uploader({ onUploaded }: { onUploaded: () => void }) {
+interface Props {
+  onUploaded: () => void;
+  // the vgm library reuses this with its own endpoint and file types
+  accept?: string;
+  label?: string;
+  upload?: (f: File) => Promise<{ name: string; size: number }>;
+}
+
+export function Uploader({ onUploaded, accept = ".mid,.midi", label = "drop .mid files here", upload = api.upload }: Props) {
   const toast = useToast();
   const inputRef = useRef<HTMLInputElement>(null);
   const [hover, setHover] = useState(false);
@@ -17,7 +25,7 @@ export function Uploader({ onUploaded }: { onUploaded: () => void }) {
     let ok = 0;
     for (const f of Array.from(files)) {
       try {
-        const r = await api.upload(f);
+        const r = await upload(f);
         ok++;
         toast.push(`${r.name} (${fmtSize(r.size)})`, "ok");
       } catch (e: any) {
@@ -46,7 +54,7 @@ export function Uploader({ onUploaded }: { onUploaded: () => void }) {
       <input
         ref={inputRef}
         type="file"
-        accept=".mid,.midi"
+        accept={accept}
         multiple
         hidden
         onChange={(e) => {
@@ -58,7 +66,7 @@ export function Uploader({ onUploaded }: { onUploaded: () => void }) {
         <FontAwesomeIcon icon={busy ? faRotate : faUpload} spin={busy} />
       </span>
       <span className="drop__text">
-        {busy ? "uploading..." : "drop .mid files here"}
+        {busy ? "uploading..." : label}
       </span>
       <span className="drop__hint">or click to browse</span>
     </label>

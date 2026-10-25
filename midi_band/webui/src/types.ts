@@ -30,6 +30,7 @@ export interface SoundfontResponse {
   role?: "host" | "client";
   presets: SfPreset[];
   has_soundfont?: boolean;
+  engine?: MidiEngine;
 }
 
 export interface SongEntry {
@@ -38,6 +39,38 @@ export interface SongEntry {
   // friendly name to show instead of the filename, defaults to the name
   // minus its .mid extension when the host hasn't set a custom one
   display?: string;
+  // vgm rips only, read from the file's gd3 tags
+  title?: string;
+  game?: string;
+  author?: string;
+  total?: number;
+  loops?: boolean;
+}
+
+export interface VgmSongsResponse {
+  result: string;
+  songs: SongEntry[];
+  library?: string | null;
+}
+
+// what synthesizes midi mode, the host's soundfont or the emulated genesis fm bank
+export type MidiEngine = "soundfont" | "genesis";
+
+// band wide genesis chip settings, every member applies them on the next play
+export interface GenesisSettings {
+  available: boolean;
+  reason?: string;
+  engine: MidiEngine;
+  ym3438: boolean;
+  model1_lpf: boolean;
+  loops: number; // 0 = loop forever
+  fade: number;
+}
+
+export interface LevelsResponse {
+  result: string;
+  channels: string[];
+  levels: number[];
 }
 
 export interface SongsResponse {
@@ -47,8 +80,8 @@ export interface SongsResponse {
   songs: SongEntry[];
 }
 
-// midi mode plays soundfont tracks, audio mode plays uploaded stems
-export type BandMode = "midi" | "audio";
+// vgm mode plays game music rips on the emulated genesis chips
+export type BandMode = "midi" | "audio" | "vgm";
 
 // how a loaded midi is split into assignable tracks. auto picks per-track
 // vs per-channel, track forces per-track, channel forces per-channel (use
@@ -119,6 +152,10 @@ export interface Status {
   // VRChat's voice gate open. on/off plus a 0..1 level.
   tone_on?: boolean;
   tone_gain?: number;
+  // a vgm set to loop forever has no end, duration is 0 then
+  looping?: boolean;
+  genesis?: GenesisSettings;
+  vgm?: { title?: string; game?: string; author?: string; system?: string };
 }
 
 export interface SyncMember {

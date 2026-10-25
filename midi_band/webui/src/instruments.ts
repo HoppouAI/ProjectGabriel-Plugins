@@ -47,6 +47,23 @@ const RULES: Array<[RegExp, string]> = [
   [/glock|vibraphone|marimba|xylophone|kalimba|music box|tubular|steel drum|agogo|woodblock|bell/i, "drums"],
 ];
 
+// genesis chip channels (vgm mode) get their own colors: fm, dac drums, psg squares, noise
+const CHIP_FAMILIES: Record<string, Family> = {
+  fm: { key: "fm", label: "FM", color: "#7c9bff", icon: faWaveSquare },
+  dac: { key: "dac", label: "DAC", color: "#ff5d8f", icon: faDrum },
+  psg: { key: "psg", label: "PSG", color: "#3fd9c0", icon: faWaveSquare },
+  noise: { key: "noise", label: "Noise", color: "#f0954c", icon: faDrumSteelpan },
+};
+
+export function channelFamily(name: string | undefined | null): Family {
+  const s = (name || "").toLowerCase();
+  if (s.startsWith("fm")) return CHIP_FAMILIES.fm;
+  if (s === "dac") return CHIP_FAMILIES.dac;
+  if (s === "noise") return CHIP_FAMILIES.noise;
+  if (s.startsWith("psg")) return CHIP_FAMILIES.psg;
+  return FAMILIES.other;
+}
+
 export function familyFor(label: string | undefined | null): Family {
   const s = (label || "").toLowerCase();
   if (!s) return FAMILIES.other;

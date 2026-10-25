@@ -10,6 +10,9 @@ import type {
   ModeResponse,
   BandMode,
   ParseMode,
+  VgmSongsResponse,
+  GenesisSettings,
+  LevelsResponse,
 } from "./types";
 
 async function req<T>(path: string, opts: RequestInit = {}): Promise<T> {
@@ -158,6 +161,24 @@ export const api = {
     postJson("/api/audio_songs/delete_stem", { song, index }),
   deleteAudioSong: (name: string) =>
     req(`/api/audio_songs/${encodeURIComponent(name)}`, { method: "DELETE" }),
+  // ----- vgm band mode -----
+  vgmSongs: () => req<VgmSongsResponse>("/api/vgm_songs"),
+  loadVgm: (title: string) => postJson("/api/load_vgm", { title }),
+  uploadVgm: async (file: File) => {
+    const fd = new FormData();
+    fd.append("file", file, file.name);
+    return req<{ result: string; name: string; size: number }>("/api/vgm_upload", {
+      method: "POST",
+      body: fd,
+    });
+  },
+  removeVgm: (name: string) =>
+    req(`/api/vgm_songs/${encodeURIComponent(name)}`, { method: "DELETE" }),
+  genesis: () => req<GenesisSettings & { result: string }>("/api/genesis"),
+  setGenesis: (patch: Partial<GenesisSettings>) =>
+    postJson<GenesisSettings & { result: string }>("/api/genesis", patch),
+  levels: () => req<LevelsResponse>("/api/levels"),
+
   // one stem per request, the host detects the part label from the filename
   uploadStem: async (song: string, file: File) => {
     const fd = new FormData();

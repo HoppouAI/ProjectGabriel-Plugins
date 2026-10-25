@@ -13,7 +13,8 @@ import type { DragEndEvent, DragStartEvent } from "@dnd-kit/core";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faEllipsis, faRightLeft, faCheck, faUsers } from "@fortawesome/free-solid-svg-icons";
 import type { Track, AssignmentMap, SfPreset, TrackProgram, ParseMode } from "../types";
-import { familyFor, presetName, buildInstrumentOptions } from "../instruments";
+import { familyFor, channelFamily, presetName, buildInstrumentOptions } from "../instruments";
+import type { Family } from "../instruments";
 import { api } from "../api";
 import { useToast } from "./Toasts";
 import { InstrumentPicker } from "./InstrumentPicker";
@@ -43,6 +44,9 @@ interface Props {
   soundfont?: SfPreset[];
   currentSong?: string | null;
   audioMode?: boolean;
+  vgmMode?: boolean;
+  // live 0..1 meters per chip channel, indexed like the vgm tracks
+  levels?: number[];
   parseMode?: ParseMode;
   resolvedParseMode?: "track" | "channel";
   disabled: boolean;
@@ -75,6 +79,11 @@ function splitName(name: string): { base: string; pos: string | null } {
   return { base: name, pos: null };
 }
 
+function trackFamily(track: Track | null | undefined, vgm?: boolean, overLabel?: string | null): Family {
+  if (vgm) return channelFamily(track?.name);
+  return familyFor(overLabel || track?.display_label || track?.instrument);
+}
+
 function Chip({
   track,
   laneId,
@@ -82,6 +91,8 @@ function Chip({
   onMenu,
   overrideLabel,
   shareCount,
+  vgm,
+  level,
 }: {
   track: Track;
   laneId: string;
@@ -89,10 +100,13 @@ function Chip({
   onMenu: (e: React.MouseEvent, idx: number) => void;
   overrideLabel?: string | null;
   shareCount?: number;
+  vgm?: boolean;
+  level?: number;
 }) {
   const overLabel = overrideLabel || null;
   const baseLabel = track.display_label || track.instrument || track.name || `track ${track.index}`;
-  const fam = familyFor(overLabel || track.display_label || track.instrument);
+  const fam = trackFamily(track, vgm, overLabel);
+  const lvl = vgm ? Math.max(0, Math.min(1, level || 0)) : 0;
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: `chip:${laneId}::${track.index}`,
   });
@@ -101,8 +115,10 @@ function Chip({
   return (
     <div
       ref={setNodeRef}
-      className={`chip${isDragging ? " chip--dragging" : ""}${inPool ? " chip--pool" : ""}`}
-      style={{ ["--fam" as any]: fam.color }}
+      className={`chip${isDragging ? " chip--dragging" : ""}${inPool ? " chip--pool" : ""}${
+        lvl > 0.04 ? " chip--lit" : ""
+      }`}
+      style={{ ["--fam" as any]: fam.color, ["--lvl" as any]: lvl.toFixed(3) }}
       {...listeners}
       {...attributes}
     >
@@ -110,6 +126,7 @@ function Chip({
         <FontAwesomeIcon icon={fam.icon} />
       </span>
       <span className="chip__label">{label}</span>
+      {vgm && <span className="chip__meter" aria-hidden />}
       {shared && (
         <span className="chip__dup" title={`playing on ${shareCount} bandmates`}>
           <FontAwesomeIcon icon={faUsers} />
@@ -145,6 +162,8 @@ function Lane({
   trackPrograms,
   soundfont,
   shareCounts,
+  vgm,
+  levels,
 }: {
   id: string;
   title: string;
@@ -157,6 +176,8 @@ function Lane({
   trackPrograms?: Record<string, TrackProgram | number>;
   soundfont?: SfPreset[];
   shareCounts?: Map<number, number>;
+  vgm?: boolean;
+  levels?: number[];
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: `lane:${id}` });
   const { base, pos } = inPool ? { base: title, pos: null } : splitName(title);
@@ -189,7 +210,7 @@ function Lane({
           <div className="lane__empty">{inPool ? "all tracks assigned" : "drop tracks here"}</div>
         ) : (
           tracks.map((t) => {
-            const ov = normProg(trackPrograms?.[String(t.index)]);
+            const ov = vgm ? null : normProg(trackPrograms?.[String(t.index)]);
             const ovLabel = ov ? presetName(soundfont, ov.bank, ov.program) : null;
             return (
               <Chip
@@ -200,6 +221,8 @@ function Lane({
                 onMenu={onMenu}
                 overrideLabel={ovLabel}
                 shareCount={inPool ? 0 : shareCounts?.get(t.index)}
+                vgm={vgm}
+                level={levels?.[t.index]}
               />
             );
           })
@@ -219,6 +242,8 @@ export function AssignBoard({
   soundfont,
   currentSong,
   audioMode,
+  vgmMode,
+  levels,
   parseMode,
   resolvedParseMode,
   disabled,
@@ -475,7 +500,7 @@ export function AssignBoard({
   const activeOverLabel = activeOv
     ? presetName(soundfont, activeOv.bank, activeOv.program)
     : null;
-  const activeFam = familyFor(activeOverLabel || activeTrack?.display_label);
+  const activeFam = trackFamily(activeTrack, vgmMode, activeOverLabel);
   const menuTrack = menu ? byIndex.get(menu.idx) : null;
   const menuOv = menu ? normProg(trackPrograms?.[String(menu.idx)]) : null;
   const menuOverride = menuOv ? `${menuOv.bank}:${menuOv.program}` : "";
@@ -504,7 +529,7 @@ export function AssignBoard({
         </div>
       </div>
 
-      {!audioMode && !!currentSong && (
+      {!audioMode && !vgmMode && !!currentSong && (
         <div className="parsemode">
           <span className="parsemode__label">Read midi as</span>
           {(["auto", "track", "channel"] as ParseMode[]).map((m) => (
@@ -545,12 +570,18 @@ export function AssignBoard({
             <Lane
               id={POOL}
               title="Unassigned"
-              subtitle={"drag a track onto a bandmate, or use its menu to play it on several at once"}
+              subtitle={
+                vgmMode
+                  ? "drag a chip channel onto a bandmate, unused channels are hidden"
+                  : "drag a track onto a bandmate, or use its menu to play it on several at once"
+              }
               tracks={poolTracks}
               inPool
               onMenu={(e, idx) => setMenu({ idx, x: e.clientX, y: e.clientY })}
               trackPrograms={trackPrograms}
               soundfont={soundfont}
+              vgm={vgmMode}
+              levels={levels}
             />
             {members.map((m) => (
               <Lane
@@ -565,6 +596,8 @@ export function AssignBoard({
                 trackPrograms={trackPrograms}
                 soundfont={soundfont}
                 shareCounts={shareCounts}
+                vgm={vgmMode}
+                levels={levels}
               />
             ))}
           </div>
@@ -599,12 +632,12 @@ export function AssignBoard({
                 <span className="menu__track-name" title={menuTrack.display_label || menuTrack.name}>
                   {menuTrack.display_label || menuTrack.instrument || menuTrack.name || `track ${menu.idx}`}
                 </span>
-                {!audioMode && (
+                {!audioMode && !vgmMode && (
                   <span className="menu__track-notes">{menuTrack.note_count} notes</span>
                 )}
               </div>
             )}
-            {!audioMode && (
+            {!audioMode && !vgmMode && (
               <div className="menu__inst">
                 <span className="menu__inst-label">plays as</span>
                 <InstrumentPicker

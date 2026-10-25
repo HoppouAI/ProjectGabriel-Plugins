@@ -12,13 +12,15 @@ interface Props {
   currentSong: string | null;
   isHost: boolean;
   onChanged: () => void;
+  // vgm rips: own endpoints, and the game name shows under the title
+  vgm?: boolean;
 }
 
 function shown(s: SongEntry): string {
-  return s.display || s.name.replace(/\.midi?$/i, "");
+  return s.display || s.name.replace(/\.(midi?|vg[mz])$/i, "");
 }
 
-export function Library({ songs, currentSong, isHost, onChanged }: Props) {
+export function Library({ songs, currentSong, isHost, onChanged, vgm }: Props) {
   const toast = useToast();
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -31,15 +33,16 @@ export function Library({ songs, currentSong, isHost, onChanged }: Props) {
     return songs.filter(
       (s) =>
         s.name.toLowerCase().includes(needle) ||
-        shown(s).toLowerCase().includes(needle),
+        shown(s).toLowerCase().includes(needle) ||
+        (s.game || "").toLowerCase().includes(needle),
     );
   }, [songs, q]);
 
   async function load(name: string) {
     setBusy(name);
     try {
-      await api.load(name);
-      toast.push(`loaded ${name.replace(/\.midi?$/i, "")}`, "ok");
+      await (vgm ? api.loadVgm(name) : api.load(name));
+      toast.push(`loaded ${name.replace(/\.(midi?|vg[mz])$/i, "")}`, "ok");
       onChanged();
     } catch (e: any) {
       toast.push(`load failed: ${e.message}`, "err");
@@ -52,7 +55,7 @@ export function Library({ songs, currentSong, isHost, onChanged }: Props) {
     if (!confirm(`Delete ${name}?`)) return;
     setBusy(name);
     try {
-      await api.remove(name);
+      await (vgm ? api.removeVgm(name) : api.remove(name));
       toast.push(`deleted ${name}`, "ok");
       onChanged();
     } catch (e: any) {
@@ -86,11 +89,20 @@ export function Library({ songs, currentSong, isHost, onChanged }: Props) {
     <section className="library panel">
       <div className="panel__head">
         <h2 className="panel__title">
-          Library <span className="panel__count">{list.length}</span>
+          {vgm ? "VGM rips" : "Library"} <span className="panel__count">{list.length}</span>
         </h2>
       </div>
 
-      <Uploader onUploaded={onChanged} />
+      {vgm ? (
+        <Uploader
+          onUploaded={onChanged}
+          accept=".vgm,.vgz"
+          label="drop .vgm / .vgz rips here"
+          upload={api.uploadVgm}
+        />
+      ) : (
+        <Uploader onUploaded={onChanged} />
+      )}
 
       <input
         className="search"
@@ -103,7 +115,11 @@ export function Library({ songs, currentSong, isHost, onChanged }: Props) {
       <ul className="songlist">
         {list.length === 0 ? (
           <li className="songlist__empty">
-            {songs.length ? "no matches" : "library is empty, drop a .mid above"}
+            {songs.length
+              ? "no matches"
+              : vgm
+                ? "no rips yet, vgmrips.net has packs for almost every Genesis game"
+                : "library is empty, drop a .mid above"}
           </li>
         ) : (
           list.map((s) => {
@@ -150,7 +166,8 @@ export function Library({ songs, currentSong, isHost, onChanged }: Props) {
                   <>
                     <div className="song__main" title={s.name}>
                       <span className="song__name">{shown(s)}</span>
-                      {renamed && <span className="song__file">{s.name}</span>}
+                      {vgm && s.game && <span className="song__file">{s.game}</span>}
+                      {renamed && !vgm && <span className="song__file">{s.name}</span>}
                       <span className="song__size">{fmtSize(s.size)}</span>
                     </div>
                     <div className="song__btns">

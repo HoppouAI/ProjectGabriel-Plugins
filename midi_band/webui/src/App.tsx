@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faMusic, faSliders, faRecordVinyl, faTowerBroadcast } from "@fortawesome/free-solid-svg-icons";
 import { api } from "./api";
@@ -11,6 +11,7 @@ import { Presets } from "./components/Presets";
 import { SyncPanel } from "./components/SyncPanel";
 import { AssignBoard } from "./components/AssignBoard";
 import { Conductor } from "./components/Conductor";
+import { GenesisPanel } from "./components/GenesisPanel";
 import { useToast } from "./components/Toasts";
 
 type TabId = "board" | "library" | "sync";
@@ -29,6 +30,16 @@ export function App() {
   const [resyncToken, setResyncToken] = useState(0);
   const [tab, setTab] = useState<TabId>("board");
   const [soundfont, setSoundfont] = useState<SfPreset[]>([]);
+  const [vgmSongs, setVgmSongs] = useState<SongEntry[]>([]);
+  const [levels, setLevels] = useState<number[]>([]);
+  const meterRef = useRef<number[]>([]);
+
+  const isHost = status?.role === "host";
+  const mode: BandMode = status?.mode === "audio" || status?.mode === "vgm" ? status.mode : "midi";
+  const audioMode = mode === "audio";
+  const vgmMode = mode === "vgm";
+  const genesis = status?.genesis;
+  const engine = genesis?.engine || "soundfont";
 
   const loadSongs = useCallback(async () => {
     try {
@@ -37,13 +48,51 @@ export function App() {
     } catch (e: any) {
       toast.push(`library: ${e.message}`, "err");
     }
-  }, [toast]);
+    if (!vgmMode) return;
+    try {
+      const r = await api.vgmSongs();
+      setVgmSongs(r.songs || []);
+    } catch (e: any) {
+      toast.push(`vgm library: ${e.message}`, "err");
+    }
+  }, [toast, vgmMode]);
 
   useEffect(() => {
     loadSongs();
   }, [loadSongs]);
 
-  const isHost = status?.role === "host";
+  // meters only move while a vgm plays, sqrt so quiet psg parts still show up
+  const metering = vgmMode && isHost && (!!status?.playing || !!status?.in_count_in);
+  useEffect(() => {
+    if (!metering) {
+      meterRef.current = [];
+      setLevels([]);
+      return;
+    }
+    let alive = true;
+    let inflight = false;
+    const id = window.setInterval(async () => {
+      if (inflight) return;
+      inflight = true;
+      try {
+        const r = await api.levels();
+        if (!alive) return;
+        const prev = meterRef.current;
+        const next = (r.levels || []).map((v, i) => Math.max(Math.sqrt(Math.max(0, v)), (prev[i] || 0) * 0.8));
+        meterRef.current = next;
+        setLevels(next);
+      } catch {
+        // a dropped poll just holds the last frame
+      } finally {
+        inflight = false;
+      }
+    }, 120);
+    return () => {
+      alive = false;
+      window.clearInterval(id);
+    };
+  }, [metering]);
+
   const instance = status?.instance || "gabriel";
   const members = status?.members && status.members.length ? status.members : [instance];
   const hostName = instance;
@@ -51,8 +100,6 @@ export function App() {
   const currentSong = status?.song || null;
   const connected = !statusErr;
   const presets = presetsData?.presets || [];
-  const mode: BandMode = status?.mode === "audio" ? "audio" : "midi";
-  const audioMode = mode === "audio";
   const [modeBusy, setModeBusy] = useState(false);
 
   const switchMode = useCallback(
@@ -73,10 +120,9 @@ export function App() {
     [mode, modeBusy, refreshStatus, refreshPresets, toast],
   );
 
-  // soundfont presets only change when the host swaps its .sf2, so grab them
-  // once we know we're the host and hold onto them
+  // presets only change with the .sf2 or the synth engine, so fetch per engine
   useEffect(() => {
-    if (!isHost || soundfont.length) return;
+    if (!isHost) return;
     let cancelled = false;
     api
       .soundfont()
@@ -87,7 +133,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [isHost, soundfont.length]);
+  }, [isHost, engine]);
 
   const onChanged = useCallback(() => {
     refreshStatus();
@@ -119,7 +165,7 @@ export function App() {
         {isHost && (
           <div className="modeswitch" role="group" aria-label="band mode">
             <button
-              className={`modeswitch__opt${!audioMode ? " is-on" : ""}`}
+              className={`modeswitch__opt${mode === "midi" ? " is-on" : ""}`}
               onClick={() => switchMode("midi")}
               disabled={modeBusy}
             >
@@ -131,6 +177,18 @@ export function App() {
               disabled={modeBusy}
             >
               Audio Band
+            </button>
+            <button
+              className={`modeswitch__opt${vgmMode ? " is-on" : ""}`}
+              onClick={() => switchMode("vgm")}
+              disabled={modeBusy || (!vgmMode && !genesis?.available)}
+              title={
+                genesis?.available === false
+                  ? `unavailable: ${genesis.reason || "genesis player missing"}`
+                  : "play .vgm and .vgz rips on emulated Genesis chips, one chip channel per track"
+              }
+            >
+              Genesis
             </button>
           </div>
         )}
@@ -176,7 +234,7 @@ export function App() {
             </div>
           )}
 
-          {isHost && !audioMode && status?.has_soundfont === false && (
+          {isHost && mode === "midi" && engine !== "genesis" && status?.has_soundfont === false && (
             <div className="banner banner--warn">
               No soundfont on this host, so its synth is <b>silent</b>. Volume changes won't be
               audible here until you point <code>soundfont:</code> at a <code>.sf2</code> file in
@@ -185,6 +243,10 @@ export function App() {
           )}
 
           <Transport status={status} isHost={!!isHost} audioMode={audioMode} onAction={refreshStatus} />
+
+          {!audioMode && (
+            <GenesisPanel status={status} vgmMode={vgmMode} isHost={!!isHost} onChanged={refreshStatus} />
+          )}
 
           <div className={`view${tab === "board" ? "" : " view--hidden"}`}>
             <AssignBoard
@@ -197,6 +259,8 @@ export function App() {
               soundfont={soundfont}
               currentSong={currentSong}
               audioMode={audioMode}
+              vgmMode={vgmMode}
+              levels={levels}
               parseMode={status?.parse_mode}
               resolvedParseMode={status?.resolved_parse_mode}
               disabled={!isHost || !currentSong}
@@ -209,6 +273,8 @@ export function App() {
             <div className="view__cols">
               {audioMode ? (
                 <AudioLibrary currentSong={currentSong} isHost={!!isHost} onChanged={onChanged} />
+              ) : vgmMode ? (
+                <Library vgm songs={vgmSongs} currentSong={currentSong} isHost={!!isHost} onChanged={onChanged} />
               ) : (
                 <Library songs={songs} currentSong={currentSong} isHost={!!isHost} onChanged={onChanged} />
               )}
