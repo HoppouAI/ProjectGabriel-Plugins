@@ -1214,7 +1214,7 @@ button {
   flex: 0 0 auto;
 }
 .board__grid .lane--pool .chip__label {
-  flex: 0 1 auto;
+  flex: 0 0 auto;
   max-width: 200px;
 }
 
@@ -1417,7 +1417,8 @@ button {
 }
 .chip__meter {
   position: relative;
-  flex: 0 0 34px;
+  flex: none;
+  width: 34px;
   height: 6px;
   border-radius: 999px;
   background: rgba(0, 0, 0, 0.38);
