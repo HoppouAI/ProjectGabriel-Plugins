@@ -1,4 +1,6 @@
 """Tools the AI can call to manage and look up voice fingerprints."""
+import asyncio
+
 from google.genai import types
 
 from src.tools._base import BaseTool
@@ -55,7 +57,8 @@ class VoiceIDTools(BaseTool):
             types.FunctionDeclaration(
                 name="listSavedVoices",
                 description=(
-                    "List every voice fingerprint you've saved, with how many samples each has.\n\n"
+                    "List every voice fingerprint you've saved, with how many samples each has. Voices saved with the "
+                    "old voice model show a status, ones marked 'needs saveVoice again' wont be recognized until you re-save them.\n\n"
                     "**Invocation Condition:** Call when you want to know who you can recognize "
                     "by voice, or when the user asks who you remember."
                 ),
@@ -103,14 +106,19 @@ class VoiceIDTools(BaseTool):
         rec = self._recognizer
         if rec is None:
             return {"error": "voiceid recognizer not initialized"}
-        if name == "saveVoice":
-            return rec.save_voice(str(args.get("username", "")))
-        if name == "identifyCurrentSpeaker":
-            return rec.identify_current()
-        if name == "listSavedVoices":
-            return {"voices": rec.list_voices(), "count": len(rec.list_voices())}
-        if name == "forgetVoice":
-            return rec.forget_voice(str(args.get("username", "")))
-        if name == "renameVoice":
-            return rec.rename_voice(str(args.get("old_name", "")), str(args.get("new_name", "")))
+        try:
+            # embedding runs the model, keep it off the event loop
+            if name == "saveVoice":
+                return await asyncio.to_thread(rec.save_voice, str(args.get("username", "")))
+            if name == "identifyCurrentSpeaker":
+                return await asyncio.to_thread(rec.identify_current)
+            if name == "listSavedVoices":
+                voices = rec.list_voices()
+                return {"voices": voices, "count": len(voices)}
+            if name == "forgetVoice":
+                return rec.forget_voice(str(args.get("username", "")))
+            if name == "renameVoice":
+                return rec.rename_voice(str(args.get("old_name", "")), str(args.get("new_name", "")))
+        except Exception as e:
+            return {"error": f"voiceid failed: {e}"}
         return None

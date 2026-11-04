@@ -1,10 +1,10 @@
 name: voiceid
-version: 0.3.3
+version: 0.4.0
 api_version: 3
 description: "Voice fingerprinting. AI can save a voice under a username and ask who is currently speaking."
 author: HoppouAI
 enabled: true
 entry: __init__.py
 requirements:
-  - resemblyzer
+  - torch
   - numpy
