@@ -89,7 +89,7 @@ Read that first.
 | [`omnivoice_tts/`](omnivoice_tts/) | TTS Provider | GPU TTS via k2-fsa OmniVoice. 600+ languages, voice cloning, voice design (`female, british accent`), sentence-batched streaming with optional CUDA graph cache. | `tts.external_provider: omnivoice_tts` |
 | [`omnivoice_cpp_tts/`](omnivoice_cpp_tts/) | TTS Provider | Same OmniVoice model on the native [omnivoice.cpp](https://github.com/ServeurpersoCom/omnivoice.cpp) engine via ctypes (no torch). Quantized GGUF, lower VRAM, faster (8x realtime on a 3060). On Windows the engine **and** weights auto-download on first run (prebuilt Vulkan, runs on any GPU). | `tts.external_provider: omnivoice_cpp_tts` |
 | [`breeze_tts/`](breeze_tts/) | TTS Provider | Bilingual English and Mandarin TTS via [Breeze-TTS-2.cpp](https://github.com/HoppouAI/Breeze-TTS-2.cpp). Runs as a separate server, so the sentence splitting happens server side and Gabriel's reply streams straight in. Voice cloning, voice design, real barge in, and free form vocal events like `(sigh)`. | `tts.provider: breeze_tts` |
-| [`voiceid/`](voiceid/) | Tools + Audio | Voice fingerprinting via Resemblyzer. The AI can save a voice under a name and identify whoever is currently speaking. Higher-accuracy ECAPA-TDNN variant lives on the [`voiceid-speechbrain`](https://github.com/HoppouAI/ProjectGabriel-Plugins/tree/voiceid-speechbrain) branch (not compatible with `omnivoice_tts`). | `saveVoice`, `identifyCurrentSpeaker` |
+| [`voiceid/`](voiceid/) | Tools + Audio | Voice fingerprinting via AntSpeaker MECT. The AI can save a voice under a name and identify whoever is currently speaking. Model downloads on first run, old Resemblyzer voices migrate on their own. Weights are non-commercial (CC BY-NC-SA 4.0). | `saveVoice`, `identifyCurrentSpeaker` |
 | [`opencode_go/`](opencode_go/) | Backend | Runs the local backend's brain on an [OpenCode](https://opencode.ai) Go or Zen subscription instead of a model on your own machine. Handles the routing session header the gateway demands, fixes up thinking fields and reasoning params per model, and lets the AI list and switch its own models. | `listOpenCodeModels`, `switchOpenCodeModel` |
 | [`example_hello/`](example_hello/) | Reference | Minimal demo. Read this first when learning the plugin API. | `sayHello` |
 
@@ -297,27 +297,26 @@ server yourself or let the plugin launch it with `auto_start`.
 
 ### [`voiceid/`](voiceid/) -- Voice fingerprinting and recognition
 
-![version](https://img.shields.io/badge/version-0.3.3-9333ea) ![api](https://img.shields.io/badge/api-v3-2ea44f) ![enabled](https://img.shields.io/badge/default-enabled-2ea44f) ![encoder](https://img.shields.io/badge/encoder-Resemblyzer-ff66c4) ![deps](https://img.shields.io/badge/deps-resemblyzer-blue)
+![version](https://img.shields.io/badge/version-0.4.0-9333ea) ![api](https://img.shields.io/badge/api-v3-2ea44f) ![enabled](https://img.shields.io/badge/default-enabled-2ea44f) ![encoder](https://img.shields.io/badge/encoder-AntSpeaker%20MECT-ff66c4) ![license](https://img.shields.io/badge/weights-CC%20BY--NC--SA%204.0-orange)
 
-Voice fingerprinting for Gabriel. Subscribes to the host `mic_chunk` event
-(plugin api v3+) and keeps a few seconds of recent mic audio in a ring
-buffer. On demand, runs the buffer through Resemblyzer to get a 256-dim
-speaker embedding. The AI gets tools to save voices under usernames and
-identify whoever is currently talking.
+Voice fingerprinting for Gabriel. It keeps a few seconds of recent mic audio and, when Gabriel asks,
+fingerprints the newest thing someone said with [AntSpeaker](https://github.com/ant-research/AntSpeaker)
+MECT and matches it against the voices he has saved. Clips that sound like two people are refused instead
+of being saved under one name.
 
-> Want better recognition? There's a SpeechBrain ECAPA-TDNN variant on
-> the [`voiceid-speechbrain`](https://github.com/HoppouAI/ProjectGabriel-Plugins/tree/voiceid-speechbrain)
-> branch with multi-embedding storage and a top-1 / top-2 margin check.
-> **It conflicts with `omnivoice_tts`** (SpeechBrain's lazy integration
-> redirects poison transformers' AutoX scan), so it's branch-only. Use
-> it if you're on a non-transformers TTS like `pocket_tts`.
+The model downloads on first run (about 46 MB, pinned and checksum verified). Old Resemblyzer voices move
+over to the new model on their own as people talk, and short clips are kept per person so a future model
+change can re-fingerprint everyone without saving them again.
+
+> **Non-commercial:** the AntSpeaker weights are CC BY-NC-SA 4.0, so this plugin is for personal use. See
+> the [plugin readme](voiceid/README.md#license) for the full license breakdown.
 
 | | |
 |---|---|
-| **Encoder** | [Resemblyzer](https://github.com/resemble-ai/Resemblyzer) (~17 MB weights, downloaded on first use) |
-| **Storage** | `data/plugins/voiceid/voices.npz` + `voices.json` (no pickle, safe to copy) |
+| **Encoder** | AntSpeaker MECT-B2 (VoxCeleb2 + VoxBlink2), 9.6M params, about 80 ms per check on a GPU |
+| **Storage** | `data/plugins/voiceid/` fingerprints plus a few short clips per person (no pickle) |
 | **Tools** | `saveVoice`, `identifyCurrentSpeaker`, `listSavedVoices`, `forgetVoice`, `renameVoice` |
-| **Requires** | `resemblyzer`, `numpy`, host with api v3+ |
+| **Requires** | `torch`, `numpy`, host with api v3+ (`resemblyzer` only while old voices are still moving over) |
 
 ---
 
@@ -553,6 +552,9 @@ host repo at
 Same license as the host project: GNU Affero General Public License v3.0.
 See [LICENSE](https://github.com/HoppouAI/ProjectGabriel-Remastered/blob/main/LICENSE)
 in the host repo for details.
+
+Some plugins pull in third party models with their own terms, noted in that plugin's readme. The
+`voiceid` model weights in particular are CC BY-NC-SA 4.0 (non-commercial).
 
 <div align="center">
 
