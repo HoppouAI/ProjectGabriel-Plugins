@@ -57,7 +57,7 @@ those clips automatically and nobody has to be saved again.
 
 ## Config (optional)
 
-Open `config.yml`, find the `plugins:` section and add a `voiceid:` block. Every setting is optional:
+Open Gabriel's `config/gabriel.yml`, find the `plugins:` section (add it if it is not there) and add a `voiceid:` block. Every setting is optional. If you set an api key for it, put that in `config/secrets.yml` under the same `plugins:` and `voiceid:` lines instead:
 
 ```yaml
 plugins:

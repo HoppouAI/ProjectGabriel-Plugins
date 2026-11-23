@@ -80,22 +80,35 @@ use the bundled `plugins.bat` helper instead, it does the copy for you.
 
 ## Point Gabriel at the gateway
 
-In `config.yml`, the top level `backend:` line needs to say `local`, and the
-`local:` section, then `llm:` inside it, needs the gateway as its server:
+Three of Gabriel's config files need a line or two. In `config/gabriel.yml`,
+the `backend:` line needs to say `local`:
 
 ```yaml
 backend: local
+```
 
+In `config/local.yml`, the `local:` section, then `llm:` inside it, needs the
+gateway as its server:
+
+```yaml
 local:
   llm:
     base_url: "https://opencode.ai/inference/go/openai/v1"
     model: "deepseek-v4.1-flash"
-    api_key: "<your OpenCode API key>"
     temperature: 0.8
     top_p: 0.95
     max_tokens: 1024
     reasoning_effort: ""
     dynamic_tools: true
+```
+
+And your OpenCode key goes in `config/secrets.yml`, under the same `local:`
+and `llm:` lines:
+
+```yaml
+local:
+  llm:
+    api_key: "<your OpenCode API key>"
 ```
 
 Notes on those lines:
@@ -216,14 +229,15 @@ Two tools, both under `plugin_tools.opencode_go` in `tools.yml` like always.
 | `switchOpenCodeModel` | Makes Gabriel switch his own brain to another model mid session. Takes effect on the next reply, lasts until restart. Refuses models with an incompatible protocol and tells him why. |
 
 The config file is still the source of truth. A switch is a session level thing,
-it is not written back to `config.yml`.
+it is not written back to `config/local.yml`.
 
 ---
 
 ## Config reference
 
-Optional block, goes in `config.yml` under the top level `plugins:` section,
-next to your other plugin settings. Every key has a sane default, an empty block
+Optional block, goes in `config/gabriel.yml` under the `plugins:` section,
+next to your other plugin settings. If you set `api_key` here, put that one
+line in `config/secrets.yml` under the same `plugins:` and `opencode_go:` lines instead. Every key has a sane default, an empty block
 behaves the same as no block.
 
 ```yaml
@@ -256,7 +270,7 @@ matching `local:` block, for copy pasting.
 **"your OpenCode key has expired"**
 OpenCode keys expire and signing in again does not renew them. Open the console,
 create a new key, paste it into the `api_key` line under `local:`, then `llm:` in
-`config.yml`.
+`config/secrets.yml`.
 
 **"free tier only works inside the OpenCode app"**
 Zen's free models are gated on the client. They answer a 403 with that message
@@ -310,7 +324,7 @@ The plugin is only active when the local backend is pointed at an
   rolling conversation, so one id is right for it. Rotate it by deleting the
   file in the plugin's data folder if you ever want a cold start.
 - **A switch does not persist.** `switchOpenCodeModel` changes the running
-  session, `config.yml` is what survives a restart.
+  session, `config/local.yml` is what survives a restart.
 - **Thinking-only models cannot be hurried.** Eight of them will not take
   `reasoning_effort: none`, and some will not take `low` either. If you want
   fast first words, pick a model whose thinking you can switch off, like

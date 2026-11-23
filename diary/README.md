@@ -62,6 +62,8 @@ isn't available, so a missing frame never blocks an entry. Set
 
 ## Config (optional, all fields default)
 
+Goes in Gabriel's `config/gabriel.yml`:
+
 ```yaml
 plugins:
   diary:
@@ -91,9 +93,9 @@ flipping between 24h and 12h. Parser is lenient: hand edits and missing fields a
 
 ## Notes
 
-- Requires `privacy.save_conversations: true` in the main `config.yml`,
-  otherwise no transcripts are written and the diary stays empty.
-- **Requires `plugins.trusted: true` in `config.yml`.** The diary
+- Requires `save_conversations: true` under `privacy:` in Gabriel's
+  `config/gabriel.yml`, otherwise no transcripts are written and the diary stays empty.
+- **Requires `trusted: true` under `plugins:` in `config/gabriel.yml`.** The diary
   sub-agent reuses the host's gemini api key, which is sandboxed
   away from plugins by default. Without trust mode you'll see
   `plugin 'diary' is not allowed to read sensitive config attribute

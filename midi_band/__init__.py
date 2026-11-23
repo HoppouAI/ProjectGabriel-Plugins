@@ -1,12 +1,4 @@
-"""midi_band plugin entry. Spins up either a BandServer (host) or a
-BandClient (client) plus a shared MidiPlayer, registers AI tools, and a
-per-instance chatbox source.
-
-Config sources in priority order (later wins):
-  1. built-in defaults below
-  2. main config.yml under plugins.midi_band.*
-  3. midi_band/config.yml dropped next to this file (gitignored)
-"""
+"""midi_band host or client plus player, settings come from defaults, then config/gabriel.yml under plugins:, then a local config.yml."""
 from __future__ import annotations
 
 import logging

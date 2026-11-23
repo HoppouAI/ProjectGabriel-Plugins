@@ -1,30 +1,35 @@
-# opencode_go settings, goes in config.yml under the plugins: block.
-# Everything here is optional, the plugin works with just the local.llm
-# block below.
+# opencode_go settings, these go in Gabriel's config/gabriel.yml under the plugins: block.
+# Everything here is optional, the plugin works with just the local llm settings below.
 #
 # plugins:
 #   opencode_go:
 #     session_id: ""                   # blank = one is generated and remembered in data/plugins/opencode_go
 #     user_agent: "project-gabriel/1.0"
-#     api_key: ""                      # only needed to override the key from local.llm.api_key
 #     reasoning_replay: auto           # auto | always | never
 #     strip_unsupported_params: true
 #     normalize_reasoning_field: true
 #
-# And the part that actually points Gabriel at the gateway:
+# And the part that actually points Gabriel at the gateway.
 #
+# config/gabriel.yml:
 # backend: local
+#
+# config/local.yml:
 # local:
 #   llm:
 #     base_url: "https://opencode.ai/inference/go/openai/v1"
 #     model: "deepseek-v4.1-flash"
-#     api_key: "<your OpenCode API key>"
 #     temperature: 0.8
 #     top_p: 0.95
 #     max_tokens: 1024
 #     reasoning_effort: ""             # empty is safest. "off" gets translated to "none"
 #     dynamic_tools: true              # ~100 tool schemas every turn gets expensive
 #     history_messages: 30
+#
+# config/secrets.yml:
+# local:
+#   llm:
+#     api_key: "<your OpenCode API key>"
 
 session_id: ""
 user_agent: "project-gabriel/1.0"

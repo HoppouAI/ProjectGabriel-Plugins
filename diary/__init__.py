@@ -35,7 +35,7 @@ class DiaryPlugin(Plugin):
     author = "HoppouAI"
 
     def setup(self, ctx: PluginContext):
-        # config knobs all live under plugins.diary.* in config.yml
+        # knobs live in the diary: block under plugins: in config/gabriel.yml
         interval_hours = float(ctx.plugin_config("interval_hours", _DEFAULT_INTERVAL_HOURS) or _DEFAULT_INTERVAL_HOURS)
         max_sessions = int(ctx.plugin_config("max_sessions", _DEFAULT_MAX_SESSIONS) or _DEFAULT_MAX_SESSIONS)
         model = str(ctx.plugin_config("model", DEFAULT_MODEL) or DEFAULT_MODEL)

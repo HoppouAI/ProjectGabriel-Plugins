@@ -1,14 +1,4 @@
-"""duo_song plugin entry.
-
-Spins up a DuoEngine in either 'host' or 'client' role, registers tools
-and a chatbox source. Library lives at data/plugins/duo_song/library/
-unless the user overrides it via plugins.duo_song.library_dir in config.
-
-Config sources in priority order (later wins):
-  1. built in defaults below
-  2. main config.yml under plugins.duo_song.*
-  3. duo_song/config.yml dropped next to this file (gitignored)
-"""
+"""duo_song host or client engine, settings come from defaults, then config/gabriel.yml under plugins:, then a local config.yml."""
 from __future__ import annotations
 
 import logging
@@ -58,7 +48,7 @@ class DuoSongPlugin(Plugin):
         local_cfg = _load_local_config(plugin_dir)
 
         def cfg(key: str, default=None):
-            # local file wins over main config.yml
+            # local file wins over config/gabriel.yml
             if key in local_cfg and local_cfg[key] is not None:
                 return local_cfg[key]
             return ctx.plugin_config(key, default)

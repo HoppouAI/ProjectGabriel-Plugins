@@ -204,7 +204,7 @@ class SessionStore:
 
 
 _ERR_HINTS = (
-    ("api_key_expired", "your OpenCode key has expired. make a new one in the OpenCode console and paste it into the api_key line under local, then llm, in config.yml"),
+    ("api_key_expired", "your OpenCode key has expired. make a new one in the OpenCode console and paste it into the api_key line under local, then llm, in config/secrets.yml"),
     ("MissingSessionID", "OpenCode refused the request because the routing session header was missing. restart Gabriel so the opencode_go plugin can attach it again"),
     ("ModelProtocolUnsupported", "that model does not speak the plain chat protocol, so Gabriel cannot use it. ask for a different model"),
     ("FreeTierError", "that model's free tier only works inside the OpenCode app itself. pick one of the free-with-Go models instead"),

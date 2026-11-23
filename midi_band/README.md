@@ -91,7 +91,7 @@ On every machine that will be in the band:
 
 You have two ways to configure the plugin, pick whichever you prefer.
 
-**Option A: main `config.yml`**
+**Option A: Gabriel's `config/gabriel.yml`**
 
 ```yaml
 plugins:
@@ -116,7 +116,7 @@ plugins:
 **Option B: local `config.yml`** inside the plugin folder
 
 Copy `midi_band/config.yml.example` to `midi_band/config.yml` and edit
-it. Same keys without the `plugins.midi_band:` wrapper. The local file
+it. Same keys without the `plugins:` and `midi_band:` lines around them. The local file
 is gitignored. Local file wins per key, anything missing falls through
 to the main config (or built-in defaults).
 
@@ -175,7 +175,9 @@ What you can do from it:
   soundfont's own sounds to find the right one. It's a real back and
   forth, so keep refining and it remembers the conversation, hit the
   refresh icon for a clean slate. Needs `google-genai` and a Gemini API
-  key, see `conductor_api_key` / `conductor_model` in `config.yml.example`.
+  key, see `conductor_api_key` / `conductor_model` in `midi_band/config.yml.example`.
+  If you set the key in Gabriel's config instead, put `conductor_api_key` in
+  `config/secrets.yml` under `plugins:` then `midi_band:`.
   If the key or package is missing the rest of the control room still
   works, the conductor just reports it can't run.
 - Swap a track's instrument: open its `...` menu and pick a different
@@ -308,8 +310,8 @@ Notes:
 - Needs `sounddevice` and `numpy`, same as audio band mode. The chip
   plays through the `audio_device` output.
 - Rips are kept on the host in the plugin's `vgm/` folder. To use a
-  different folder, open `config.yml`, find the `midi_band:` section
-  and set `vgm_library_dir`.
+  different folder, set `vgm_library_dir` in the `midi_band:` block under
+  `plugins:` in `config/gabriel.yml` (or in the plugin's own `config.yml`).
 - Sync works like the other modes, plus each bandmate's chip keeps
   checking its position against the host while it plays and quietly
   pulls itself back in line if it drifts.

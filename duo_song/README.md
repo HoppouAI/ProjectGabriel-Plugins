@@ -38,7 +38,7 @@ asking the client to fire). The client only really needs PT2.
 
 Two equivalent ways to configure, pick whichever you prefer.
 
-**Option A: main `config.yml`**
+**Option A: Gabriel's `config/gabriel.yml`**
 
 ```yaml
 plugins:
@@ -59,8 +59,8 @@ plugins:
 **Option B: local `duo_song/config.yml`**
 
 Copy `duo_song/config.yml.example` to `duo_song/config.yml` and edit
-it. The local file is gitignored. Same keys as Option A but no
-`plugins.duo_song:` wrapper. When both are set, the local file wins
+it. The local file is gitignored. Same keys as Option A but without
+the `plugins:` and `duo_song:` lines around them. When both are set, the local file wins
 per key.
 
 Set `role: host` on one machine, `role: client` on the other. The host
