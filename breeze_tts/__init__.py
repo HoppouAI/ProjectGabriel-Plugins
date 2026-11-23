@@ -1,20 +1,4 @@
-"""Breeze-TTS-2.cpp TTS plugin for Project Gabriel.
-
-Wraps the breeze-server websocket API from
-https://github.com/HoppouAI/Breeze-TTS-2.cpp as a Gabriel TTS provider.
-The server holds the model, we just stream text at it and pull PCM back,
-so nothing heavy loads inside Gabriel's process.
-
-Activate with:
-    tts:
-      provider: breeze_tts
-
-Config under `plugins.breeze_tts.*` in config.yml (or in
-`plugins/breeze_tts/config.yml`, gitignored, see config.example.yml).
-
-You need a breeze-server running, either started yourself or launched by
-this plugin with `auto_start: true`. See the plugin README.
-"""
+"""Breeze-TTS-2.cpp voice over the breeze-server websocket, settings in config/gabriel.yml under plugins: or a local config.yml."""
 import logging
 from pathlib import Path
 
@@ -58,7 +42,7 @@ class BreezeTTSPlugin(Plugin):
 
         ctx.register_tts("breeze_tts", factory)
         ctx.logger.info(
-            "breeze_tts registered. set tts.provider: breeze_tts to use it."
+            "breeze_tts registered. to use it, open config/voice.yml and set provider: breeze_tts under tts:"
         )
 
     def teardown(self, ctx: PluginContext):

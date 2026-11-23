@@ -1,23 +1,4 @@
-"""omnivoice.cpp TTS plugin for Project Gabriel.
-
-Wraps the native omnivoice.cpp engine (ServeurpersoCom fork of OmniVoice,
-https://github.com/ServeurpersoCom/omnivoice.cpp) as a Gabriel TTS provider.
-Runs quantized GGUF weights in-process through ctypes, no torch and no
-separate server. Faster and lighter on VRAM than the python omnivoice_tts
-plugin, at the cost of needing the native lib built for your GPU.
-
-Activate with:
-    tts:
-      external_provider: omnivoice_cpp_tts
-
-Config under `plugins.omnivoice_cpp_tts.*` in config.yml (or in
-`plugins/omnivoice_cpp_tts/config.yml`, gitignored, see config.example.yml).
-
-You MUST point it at a built/prebuilt omnivoice.dll via `lib_dir` (or the
-OMNIVOICE_CPP_DIR env var). The GGUF models auto-download from HuggingFace
-on first run. See the plugin README for how to build the native engine for
-your GPU architecture.
-"""
+"""omnivoice.cpp voice in process through ctypes, needs lib_dir set, settings in config/gabriel.yml under plugins: or a local config.yml."""
 import logging
 import threading
 from pathlib import Path
@@ -96,7 +77,7 @@ class OmniVoiceCppTTSPlugin(Plugin):
 
         ctx.logger.info(
             "omnivoice_cpp_tts registered (warming up in background). "
-            "set tts.external_provider: omnivoice_cpp_tts to use it."
+            "to use it, open config/voice.yml and set provider: omnivoice_cpp_tts under tts:"
         )
 
     def teardown(self, ctx: PluginContext):

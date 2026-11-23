@@ -1,17 +1,4 @@
-"""Pocket TTS plugin.
-
-Wraps Kyutai Labs `pocket-tts` (https://github.com/kyutai-labs/pocket-tts)
-as a Gabriel TTS provider. Runs entirely on the CPU, no server, no api
-keys. Supports the built in voice catalog and persistent voice cloning
-from a single audio file (cached as .safetensors so reruns are fast).
-
-Activate with:
-    tts:
-      external_provider: pocket_tts
-
-Config under `plugins.pocket_tts.*` in config.yml (or in
-`plugins/pocket_tts/config.yml`, gitignored, see config.example.yml).
-"""
+"""Kyutai pocket-tts voice on the CPU, settings in config/gabriel.yml under plugins: or a local config.yml."""
 import logging
 import threading
 from pathlib import Path
@@ -96,7 +83,7 @@ class PocketTTSPlugin(Plugin):
 
         ctx.logger.info(
             "pocket_tts registered (warming up in background). "
-            "set tts.external_provider: pocket_tts to use it."
+            "to use it, open config/voice.yml and set provider: pocket_tts under tts:"
         )
 
     def teardown(self, ctx: PluginContext):

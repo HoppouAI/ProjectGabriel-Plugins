@@ -1,20 +1,4 @@
-"""OmniVoice TTS plugin for Project Gabriel.
-
-Wraps k2-fsa OmniVoice (https://github.com/k2-fsa/OmniVoice) as a Gabriel
-TTS provider. GPU-only diffusion model with 600+ language support, voice
-cloning, voice design, and chunked streaming via sentence batching.
-
-Activate with:
-    tts:
-      external_provider: omnivoice_tts
-
-Config under `plugins.omnivoice_tts.*` in config.yml (or in
-`plugins/omnivoice_tts/config.yml`, gitignored, see config.example.yml).
-
-Set `plugins.omnivoice_tts.remote.url` to a ws://host:port/tts to skip
-the local model entirely and stream audio from a standalone server (see
-the standalone/ folder for that).
-"""
+"""k2-fsa OmniVoice voice, local or a standalone server via remote url, settings in config/gabriel.yml under plugins: or a local config.yml."""
 import logging
 import threading
 from pathlib import Path
@@ -70,7 +54,7 @@ class OmniVoiceTTSPlugin(Plugin):
             ctx.register_tts("omnivoice_tts", factory)
             ctx.logger.info(
                 "omnivoice_tts registered in REMOTE mode (url=%s). "
-                "skipping local warmup. set tts.external_provider: omnivoice_tts to use it.",
+                "skipping local warmup. to use it, open config/voice.yml and set provider: omnivoice_tts under tts:",
                 remote_url,
             )
             return
@@ -117,7 +101,7 @@ class OmniVoiceTTSPlugin(Plugin):
 
         ctx.logger.info(
             "omnivoice_tts registered (warming up in background). "
-            "set tts.external_provider: omnivoice_tts to use it."
+            "to use it, open config/voice.yml and set provider: omnivoice_tts under tts:"
         )
 
     def teardown(self, ctx: PluginContext):

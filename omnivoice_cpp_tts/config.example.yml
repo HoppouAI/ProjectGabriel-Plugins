@@ -1,9 +1,9 @@
-# omnivoice.cpp TTS plugin local config. Optional, every key here can
-# also live in your main config.yml under plugins.omnivoice_cpp_tts.
-# Values in this file override values in config.yml.
+# omnivoice.cpp TTS plugin local config. Optional, every key here can also
+# go in Gabriel's config/gabriel.yml, in an omnivoice_cpp_tts: block under
+# plugins:. Values in this file win over that one.
 #
-# Copy this to plugins/omnivoice_cpp_tts/config.yml and tweak. The real
-# config.yml is gitignored.
+# Copy this to plugins/omnivoice_cpp_tts/config.yml and tweak. That copy is
+# gitignored.
 
 # ── native engine ─────────────────────────────────────────────────────
 

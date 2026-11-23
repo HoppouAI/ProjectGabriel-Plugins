@@ -80,14 +80,17 @@ Copy-Item -Recurse -Force ..\ProjectGabriel-Plugins\omnivoice_tts plugins\
 > .\bin\uv.exe pip install omnivoice stream2sentence nltk scipy
 > ```
 
-Then in your Gabriel `config.yml`:
+Then pick it as the voice in Gabriel's `config/voice.yml`:
 
 ```yaml
 tts:
-  external_provider: omnivoice_tts
+  provider: omnivoice_tts
+```
 
+and set it up in `config/gabriel.yml` (the later `plugins:` examples on this page go there too):
+
+```yaml
 plugins:
-  enabled: true
   omnivoice_tts:
     # one of these three modes:
     ref_audio: null         # voice cloning   eg "E:/voices/me.wav"
@@ -98,7 +101,7 @@ plugins:
 Restart Gabriel. The log should print:
 
 ```
-omnivoice_tts registered (warming up in background). set tts.external_provider: omnivoice_tts to use it.
+omnivoice_tts registered (warming up in background). to use it, open config/voice.yml and set provider: omnivoice_tts under tts:
 omnivoice_tts: warming up model=k2-fsa/OmniVoice device=cuda dtype=float16 in background ...
 omnivoice_tts: model loaded in 12.4s (sr=24000)
 omnivoice_tts: warmup done, first session will be hot
@@ -115,7 +118,7 @@ omnivoice_tts: locked voice from anchor sentence (38 chars)
 ```
 
 > [!TIP]
-> A local plugin override file is also supported. Copy `config.example.yml` to `plugins/omnivoice_tts/config.yml` and any keys there beat the values in the main `config.yml`. Useful for keeping a long voice clone path out of your main config.
+> A local plugin override file is also supported. Copy `config.example.yml` to `plugins/omnivoice_tts/config.yml` and any keys there beat the values in `config/gabriel.yml`. Useful for keeping a long voice clone path out of your main config.
 
 ---
 
@@ -367,7 +370,7 @@ plugins:
 
 When `remote.url` is set the plugin skips the local model load entirely and just streams text up + audio back over the WS. The voice knobs (`ref_audio`, `ref_text`, `instruct`, `language`, `num_step`, `guidance_scale`, `speed`, `denoise`, `stream_batch_size`, `anchor_first_sentence`) are automatically forwarded to the server on connect, so you only configure them in ONE place (the Gabriel side). The server caches uploaded clips by sha256 so reconnects with the same voice skip the transfer.
 
-If you'd rather configure the voice on the server side instead (saves the upload on every restart), set `remote.upload_ref_audio: false` and put the voice config in `standalone/config.yml` on the server.
+If you'd rather configure the voice on the server side instead (saves the upload on every restart), set `upload_ref_audio: false` in the `remote:` block and put the voice config in `standalone/config.yml` on the server.
 
 To set up the server, see [standalone/README.md](standalone/README.md). Short version:
 

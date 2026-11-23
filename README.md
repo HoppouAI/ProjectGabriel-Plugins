@@ -61,8 +61,8 @@ Plugins extend Gabriel without touching the core code. A plugin can:
 | | Capability |
 |---|---|
 | **Tools** | Register Gemini function-calling tools the AI can use mid conversation |
-| **TTS** | Add custom text to speech providers (`tts.external_provider`) |
-| **STT / ASR** | Add custom speech to text providers for the local backend (`local.stt.external_provider`, api v4) |
+| **TTS** | Add custom text to speech providers (picked with `provider` under `tts:` in `config\voice.yml`) |
+| **STT / ASR** | Add custom speech to text providers for the local backend (`external_provider` under `local:` then `stt:` in `config\local.yml`, api v4) |
 | **Vision** | Grab a screenshot of what the AI sees as JPEG bytes on demand, `ctx.capture_vision_frame()` (api v4) |
 | **Chatbox** | Write to the VRChat chatbox (now playing displays, status banners) |
 | **Prompt** | Inject extra text into the system prompt every session |
@@ -85,10 +85,10 @@ Read that first.
 | [`mood/`](mood/) | Prompt + Tool | Two-axis mood (emotion + 1-10 intensity) that survives restarts and is injected into every system prompt. | `setMood` |
 | [`duo_song/`](duo_song/) | Tools + Audio | Two Gabriel instances on the same LAN sing duets in sync, one half per machine. | `startDuoSong` |
 | [`midi_band/`](midi_band/) | Tools + Audio | A whole band of Gabriel instances plays a song together over LAN, either MIDI tracks via fluidsynth or uploaded audio stems, in sync. Standalone client included. | `startMidiBand` |
-| [`pocket_tts/`](pocket_tts/) | TTS Provider | Local CPU TTS via Kyutai Pocket TTS. Streaming, ~6x realtime, persistent voice cloning from a clip. | `tts.external_provider: pocket_tts` |
-| [`omnivoice_tts/`](omnivoice_tts/) | TTS Provider | GPU TTS via k2-fsa OmniVoice. 600+ languages, voice cloning, voice design (`female, british accent`), sentence-batched streaming with optional CUDA graph cache. | `tts.external_provider: omnivoice_tts` |
-| [`omnivoice_cpp_tts/`](omnivoice_cpp_tts/) | TTS Provider | Same OmniVoice model on the native [omnivoice.cpp](https://github.com/ServeurpersoCom/omnivoice.cpp) engine via ctypes (no torch). Quantized GGUF, lower VRAM, faster (8x realtime on a 3060). On Windows the engine **and** weights auto-download on first run (prebuilt Vulkan, runs on any GPU). | `tts.external_provider: omnivoice_cpp_tts` |
-| [`breeze_tts/`](breeze_tts/) | TTS Provider | Bilingual English and Mandarin TTS via [Breeze-TTS-2.cpp](https://github.com/HoppouAI/Breeze-TTS-2.cpp). Runs as a separate server, so the sentence splitting happens server side and Gabriel's reply streams straight in. Voice cloning, voice design, real barge in, and free form vocal events like `(sigh)`. | `tts.provider: breeze_tts` |
+| [`pocket_tts/`](pocket_tts/) | TTS Provider | Local CPU TTS via Kyutai Pocket TTS. Streaming, ~6x realtime, persistent voice cloning from a clip. | `provider: pocket_tts` in `config\voice.yml` |
+| [`omnivoice_tts/`](omnivoice_tts/) | TTS Provider | GPU TTS via k2-fsa OmniVoice. 600+ languages, voice cloning, voice design (`female, british accent`), sentence-batched streaming with optional CUDA graph cache. | `provider: omnivoice_tts` in `config\voice.yml` |
+| [`omnivoice_cpp_tts/`](omnivoice_cpp_tts/) | TTS Provider | Same OmniVoice model on the native [omnivoice.cpp](https://github.com/ServeurpersoCom/omnivoice.cpp) engine via ctypes (no torch). Quantized GGUF, lower VRAM, faster (8x realtime on a 3060). On Windows the engine **and** weights auto-download on first run (prebuilt Vulkan, runs on any GPU). | `provider: omnivoice_cpp_tts` in `config\voice.yml` |
+| [`breeze_tts/`](breeze_tts/) | TTS Provider | Bilingual English and Mandarin TTS via [Breeze-TTS-2.cpp](https://github.com/HoppouAI/Breeze-TTS-2.cpp). Runs as a separate server, so the sentence splitting happens server side and Gabriel's reply streams straight in. Voice cloning, voice design, real barge in, and free form vocal events like `(sigh)`. | `provider: breeze_tts` in `config\voice.yml` |
 | [`voiceid/`](voiceid/) | Tools + Audio | Voice fingerprinting via AntSpeaker MECT. The AI can save a voice under a name and identify whoever is currently speaking. Model downloads on first run, old Resemblyzer voices migrate on their own. Weights are non-commercial (CC BY-NC-SA 4.0). | `saveVoice`, `identifyCurrentSpeaker` |
 | [`opencode_go/`](opencode_go/) | Backend | Runs the local backend's brain on an [OpenCode](https://opencode.ai) Go or Zen subscription instead of a model on your own machine. Handles the routing session header the gateway demands, fixes up thinking fields and reasoning params per model, and lets the AI list and switch its own models. | `listOpenCodeModels`, `switchOpenCodeModel` |
 | [`example_hello/`](example_hello/) | Reference | Minimal demo. Read this first when learning the plugin API. | `sayHello` |
@@ -111,8 +111,9 @@ check, and one screenshot of what he's looking at gets grabbed at write time
 and handed to the diarizer for visual color.
 
 > [!IMPORTANT]
-> Requires `privacy.save_conversations: true` in the host config and
-> `plugins.trusted: true` so the sub-agent can reuse the main Gemini key.
+> Requires `save_conversations: true` under `privacy:` and `trusted: true`
+> under `plugins:`, both in `config\gabriel.yml`, so the sub-agent can reuse
+> the main Gemini key.
 > See the [Trust mode](#trust-mode-for-plugins-that-need-the-host-api-key) section.
 
 | | |
@@ -200,7 +201,7 @@ extracted voice state cached to `.safetensors` so restarts are instant.
 
 | | |
 |---|---|
-| **Provider id** | `pocket_tts` (set `tts.external_provider: pocket_tts`) |
+| **Provider id** | `pocket_tts` (set `provider: pocket_tts` under `tts:` in `config\voice.yml`) |
 | **Languages** | English (distilled, default), French, German, Italian, Spanish, Portuguese (24L variants) |
 | **Output** | 16-bit PCM mono 24 kHz, ~200 ms first chunk, ~6x realtime on M4 |
 | **Cache** | `data/plugins/pocket_tts/voices/<name>_<hash>.safetensors` |
@@ -224,7 +225,7 @@ CUDA graph cache on the LLM forward, voice clone prompts cached to disk.
 
 | | |
 |---|---|
-| **Provider id** | `omnivoice_tts` (set `tts.external_provider: omnivoice_tts`) |
+| **Provider id** | `omnivoice_tts` (set `provider: omnivoice_tts` under `tts:` in `config\voice.yml`) |
 | **Model** | `k2-fsa/OmniVoice` (0.6B diffusion LM, ~1.5 GB weights from HF) |
 | **Modes** | Voice cloning (`ref_audio`), voice design (`instruct`), or auto with anchor sentence |
 | **Output** | 16-bit PCM mono, native 24 kHz, resampled to host `audio.receive_sample_rate` if different |
@@ -253,7 +254,7 @@ the native lib yourself and point `lib_dir` at it. See the
 
 | | |
 |---|---|
-| **Provider id** | `omnivoice_cpp_tts` (set `tts.external_provider: omnivoice_cpp_tts`) |
+| **Provider id** | `omnivoice_cpp_tts` (set `provider: omnivoice_cpp_tts` under `tts:` in `config\voice.yml`) |
 | **Engine** | [omnivoice.cpp](https://github.com/ServeurpersoCom/omnivoice.cpp) via ctypes, C ABI `OV_ABI_VERSION 2` |
 | **Model** | [Serveurperso/OmniVoice-GGUF](https://huggingface.co/Serveurperso/OmniVoice-GGUF), base + tokenizer GGUF, auto-downloaded |
 | **Variants** | `Q4_K_M` (default, low VRAM), `Q8_0`, `BF16`, `F32` |
@@ -284,7 +285,7 @@ server yourself or let the plugin launch it with `auto_start`.
 
 | | |
 |---|---|
-| **Provider id** | `breeze_tts` (set `tts.provider: breeze_tts`) |
+| **Provider id** | `breeze_tts` (set `provider: breeze_tts` under `tts:` in `config\voice.yml`) |
 | **Engine** | [Breeze-TTS-2.cpp](https://github.com/HoppouAI/Breeze-TTS-2.cpp) server over its websocket API |
 | **Model** | [HoppouAI/Breeze-TTS-2.cpp](https://huggingface.co/HoppouAI/Breeze-TTS-2.cpp), `q8_0` recommended |
 | **Modes** | Saved `voice_id`, cloning (`ref_audio` + `ref_text`), or voice design (`instruction`) |
@@ -439,13 +440,24 @@ A lot of plugins ship with no extra deps.
 <details>
 <summary><b>4. Optional config</b></summary>
 
-Each plugin's own README lists its knobs. Add them under `plugins.<name>:`
-in your `config.yml`. Some plugins also support a sidecar `config.yml`
-inside their own folder (`plugins\<name>\config.yml`), which wins over
-the main config for that plugin.
+Each plugin's own README lists its knobs. Open `config\gabriel.yml` in
+Gabriel, find the `plugins:` section (add it if it is not there) and put a
+block named after the plugin under it. Any api keys or passwords a plugin
+needs go in `config\secrets.yml` instead, under the same `plugins:` and
+plugin name, so they stay out of the files you share. Some plugins also
+support a sidecar `config.yml` inside their own folder
+(`plugins\<name>\config.yml`), which wins over the main config for that
+plugin.
+
+```yaml
+# config\gabriel.yml
+plugins:
+  diary:
+    interval_hours: 2
+```
 
 Plugins that need raw access to the host's gemini key (like `diary`) also
-need `plugins.trusted: true`. See [Trust mode](#trust-mode-for-plugins-that-need-the-host-api-key).
+need `trusted: true` under `plugins:` in `config\gabriel.yml`. See [Trust mode](#trust-mode-for-plugins-that-need-the-host-api-key).
 
 </details>
 
@@ -469,7 +481,8 @@ first run.
 ## Updating, removing, disabling
 
 **Update** by re-copying from this repo. Run `git pull` here, then re-run
-the copy command above. Your plugin config in `config.yml` stays put.
+the copy command above. Your plugin settings in `config\gabriel.yml` and
+`config\secrets.yml` stay put.
 
 **Remove** a plugin: delete its folder under `plugins\` and restart.
 
@@ -497,12 +510,12 @@ plugin_tools:
 ## Trust mode (for plugins that need the host api key)
 
 Gabriel sandboxes `ctx.config` by default. Plugins can read their own
-settings under `plugins.<name>.*` via `ctx.plugin_config()` but reads of
+settings (their block under `plugins:`) via `ctx.plugin_config()` but reads of
 sensitive things like `ctx.config.api_key`, mongo strings, vrchat password
 or discord token raise `PermissionError`.
 
 A handful of plugins here (notably `diary/`) reuse the main gemini key
-for a background sub-agent. To enable those, set:
+for a background sub-agent. To enable those, set this in `config\gabriel.yml`:
 
 ```yaml
 plugins:

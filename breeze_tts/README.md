@@ -41,11 +41,18 @@ plugin launches and stops it for you.
 
 ## Quick start
 
+Pick it as the voice in `config/voice.yml`:
+
 ```yaml
-# config.yml
+# config/voice.yml
 tts:
   provider: breeze_tts
+```
 
+Then give it a voice in `config/gabriel.yml`, under `plugins:`:
+
+```yaml
+# config/gabriel.yml
 plugins:
   breeze_tts:
     voice_id: "gabriel"          # a voice saved in the server's voices folder
@@ -54,6 +61,7 @@ plugins:
 Letting the plugin run the server instead:
 
 ```yaml
+# config/gabriel.yml
 plugins:
   breeze_tts:
     auto_start: true
@@ -62,8 +70,10 @@ plugins:
     voice_id: "gabriel"
 ```
 
-Every key can also live in `plugins/breeze_tts/config.yml` instead, which is
-gitignored. See `config.example.yml`.
+The rest of the examples on this page go in the same place, the `breeze_tts:`
+block under `plugins:` in `config/gabriel.yml`. Every key can also live in
+`plugins/breeze_tts/config.yml` instead, which is gitignored and wins over
+`config/gabriel.yml`. See `config.example.yml`.
 
 ## Voice
 

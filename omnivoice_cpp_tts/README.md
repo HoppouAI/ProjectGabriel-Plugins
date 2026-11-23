@@ -39,10 +39,13 @@ point `lib_dir` at it.
 ## Quick start
 
 ```yaml
-# config.yml
+# config/voice.yml
 tts:
-  external_provider: omnivoice_cpp_tts
+  provider: omnivoice_cpp_tts
+```
 
+```yaml
+# config/gabriel.yml
 plugins:
   omnivoice_cpp_tts:
     instruct: "female, young adult, british accent"   # or clone, see Voice
@@ -203,8 +206,9 @@ force a specific backend regardless of what is detected, set the
 
 ## Config reference
 
-Every key is read from `plugins.omnivoice_cpp_tts.*` in `config.yml`, or
-from a local `config.yml` next to this plugin (copy `config.example.yml`).
+Every key is read from the `omnivoice_cpp_tts:` block under `plugins:` in
+Gabriel's `config/gabriel.yml` (the plugin examples on this page all go
+there), or from a local `config.yml` next to this plugin (copy `config.example.yml`).
 The local file wins. Full annotated list lives in
 [config.example.yml](config.example.yml). The important ones:
 

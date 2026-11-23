@@ -69,14 +69,17 @@ Copy-Item -Recurse -Force ..\ProjectGabriel-Plugins\pocket_tts plugins\
 .\bin\uv.exe pip install pocket-tts torch numpy stream2sentence nltk safetensors
 ```
 
-Then in your Gabriel `config.yml`:
+Then pick it as the voice in Gabriel's `config/voice.yml`:
 
 ```yaml
 tts:
-  external_provider: pocket_tts
+  provider: pocket_tts
+```
 
+and set it up in `config/gabriel.yml` (the later `plugins:` examples on this page go there too):
+
+```yaml
 plugins:
-  enabled: true
   pocket_tts:
     language: "english"   # see the full list below
     voice: "alba"         # built in voice OR a path to a wav/mp3
@@ -85,7 +88,7 @@ plugins:
 Restart Gabriel. The log should print:
 
 ```
-pocket_tts registered. set tts.external_provider: pocket_tts to use it.
+pocket_tts registered (warming up in background). to use it, open config/voice.yml and set provider: pocket_tts under tts:
 Using plugin TTS provider 'pocket_tts' (Gemini audio will be discarded)
 pocket_tts: loading model (language=english, quantize=False) ...
 pocket_tts: model loaded in 7.8s (sr=24000)
@@ -95,7 +98,7 @@ pocket_tts: using built in voice 'alba'
 That's it. Talk to Gabriel and his voice will come from your CPU.
 
 > [!NOTE]
-> Local plugin override file is also supported. Copy `config.example.yml` to `plugins/pocket_tts/config.yml` and any keys there beat the values in the main `config.yml`. Useful for keeping a long voice cloning path out of your main config.
+> Local plugin override file is also supported. Copy `config.example.yml` to `plugins/pocket_tts/config.yml` and any keys there beat the values in `config/gabriel.yml`. Useful for keeping a long voice cloning path out of your main config.
 
 ---
 
@@ -210,7 +213,7 @@ The cache key includes the file path, its modification time, and the loaded lang
 
 ## Config reference
 
-Every key lives under `plugins.pocket_tts.*` in your main `config.yml`, or alongside the plugin in `plugins/pocket_tts/config.yml` (gitignored, overrides the main config).
+Every key lives in the `pocket_tts:` block under `plugins:` in Gabriel's `config/gabriel.yml`, or alongside the plugin in `plugins/pocket_tts/config.yml` (gitignored, overrides the main config).
 
 | Key | Type | Default | What it does |
 | :-- | :-- | :-- | :-- |

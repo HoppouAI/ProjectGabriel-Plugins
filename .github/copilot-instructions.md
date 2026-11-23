@@ -29,7 +29,7 @@ ProjectGabriel-Plugins/
 
 People who want to:
 1. Install a plugin into their existing Gabriel install (copy folder into
-   `plugins/`, set `enabled: true`, optionally tweak `config.yml`).
+   `plugins/`, set `enabled: true`, optionally add settings under `plugins:` in Gabriel's `config/gabriel.yml`).
 2. Write their own plugin and possibly contribute it back via PR.
 
 When acting as Copilot in this repo, default to assuming the user is in
@@ -108,8 +108,8 @@ Inside `setup(ctx)` you get a `PluginContext`. Full reference:
 | method | purpose |
 |---|---|
 | `ctx.register_tool(ToolClass)` | adds a Gemini function-calling tool |
-| `ctx.register_tts(name, factory)` | custom TTS provider, picked via `tts.external_provider` |
-| `ctx.register_stt(name, factory)` | custom STT / ASR provider for the **local backend**, picked via `local.stt.external_provider` (api v4). The cloud backend transcribes in-model, so this only affects `backend: local`. |
+| `ctx.register_tts(name, factory)` | custom TTS provider, picked via `tts.provider` in the host's `config/voice.yml` (`tts.external_provider` still works as a fallback) |
+| `ctx.register_stt(name, factory)` | custom STT / ASR provider for the **local backend**, picked via `local.stt.external_provider` in the host's `config/local.yml` (api v4). The cloud backend transcribes in-model, so this only affects `backend: local`. |
 | `ctx.register_chatbox_source(name, source, priority=100)` | add a VRChat chatbox display |
 | `ctx.unregister_chatbox_source(name)` | remove one (rarely needed) |
 | `ctx.register_prompt_contributor(name, fn)` | inject text into the system prompt every build |
@@ -143,7 +143,7 @@ ctx.subscribe("message_in", on_user_msg)
 
 | method / attr | purpose |
 |---|---|
-| `ctx.plugin_config(key=None, default=None)` | read `plugins.<name>.<key>` from `config.yml` |
+| `ctx.plugin_config(key=None, default=None)` | read `plugins.<name>.<key>`, merged from the host's `config/gabriel.yml` and `config/secrets.yml` |
 | `ctx.data_dir() -> Path` | per-plugin data dir at `data/plugins/<name>/`, mkdir on demand |
 | `ctx.logger` | `logging.getLogger("plugin.<name>")` |
 | `ctx.audio` | `AudioManager` reference, **lazy** (None during setup, available after startup) |
@@ -430,13 +430,19 @@ host's gitignored data tree but is not your business.
 ## Per-plugin config
 
 ```yaml
-# in config.yml
+# in the host's config/gabriel.yml
 plugins:
   enabled: true              # master switch for the whole loader
   my_thing:
-    api_key: "abc123"
     threshold: 0.5
     interval_seconds: 600
+```
+
+```yaml
+# keys and passwords go in the host's config/secrets.yml, same nesting, merged before you read them
+plugins:
+  my_thing:
+    api_key: "abc123"
 ```
 
 ```python
@@ -445,7 +451,7 @@ threshold = ctx.plugin_config("threshold", default=0.5)
 all_my_config = ctx.plugin_config()  # whole dict
 ```
 
-`config.yml` is the user's runtime knobs. Whether the plugin LOADS at
+The host config (split into `config/<group>.yml` files, older installs had one `config.yml` that gets split automatically) is the user's runtime knobs. Whether the plugin LOADS at
 all is set by `enabled:` inside `plugin.yml`, NOT here. There is a
 legacy `plugins.<name>.enabled` fallback for upgraders, but new plugins
 should rely on the manifest.
@@ -521,7 +527,7 @@ its own action instead of leaking a pipeline.
 ## Privacy
 
 Some host features are gated behind `privacy.save_conversations: true`
-in the host config. The diary plugin requires it (no transcripts on
+in the host's `config/gabriel.yml`. The diary plugin requires it (no transcripts on
 disk = nothing to summarize). If your plugin reads
 `data/conversations/` you MUST check that flag and degrade gracefully
 when it's off (return empty results, log a warning, never crash).
